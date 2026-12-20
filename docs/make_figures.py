@@ -28,7 +28,7 @@ def draw(ax, rep, issues=True, order=False):
             ax.fill(xs, ys, color="#e8edf3", zorder=0)
         if c.role == "hole":
             ax.fill(xs, ys, color="white", zorder=1)
-        ax.plot(xs, ys, color=col, lw=1.6 if c.role != "open" else 2.2, zorder=2)
+        ax.plot(xs, ys, color=col, lw=1.6 if c.role != "open" else 2.2, zorder=2, solid_capstyle="round", solid_joinstyle="round")
     if issues:
         offsets = {"open": (0, -22), "duplicate": (0, 12), "small-hole": (22, 10), "narrow-web": (14, 24)}
         for i in rep.issues:
