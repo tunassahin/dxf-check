@@ -3,7 +3,6 @@ import random
 
 import ezdxf
 import pytest
-from ezdxf import path as ezpath
 
 from dxfcheck import FEEDS, Settings, check, feed_for, read_dxf
 
@@ -178,7 +177,7 @@ def test_hand_written_r12_file_without_header():
 def test_unsupported_and_paper_space_entities_are_reported():
     def b(m):
         m.add_circle((0, 0), 10)
-        m.add_spline([(0, 0), (10, 10), (20, 0), (30, 5)])
+        m.add_spline([(0, 0), (10, 10), (20, 0), (30, 5)])        # fit points only: the curve isn't in the file
         m.add_text("hello")
     data = dxf(b)
     doc = ezdxf.read(__import__("io").StringIO(data.decode()))
@@ -187,7 +186,7 @@ def test_unsupported_and_paper_space_entities_are_reported():
     s = StringIO()
     doc.write(s)
     rep = run(s.getvalue().encode())
-    assert rep.skipped == {"SPLINE": 1, "TEXT": 1, "paper space": 1}
+    assert rep.skipped == {"SPLINE without control points": 1, "TEXT": 1, "paper space": 1}
     assert kinds(rep).count("unsupported") == 3 and rep.entities == {"CIRCLE": 1}
 
 

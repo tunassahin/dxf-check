@@ -1,5 +1,6 @@
-"""Write the two example drawings with ezdxf: a mounting bracket, and the same bracket as a
-first draft with the kind of mistakes that reach a laser shop.
+"""Write the example drawings with ezdxf: a mounting bracket, the same bracket as a first draft
+with the kind of mistakes that reach a laser shop, and a cover plate made of a closed spline, an
+ellipse and blocks.
 
     pip install ezdxf && python examples/make_examples.py
 """
@@ -41,7 +42,26 @@ def bracket(draft: bool):
     return doc
 
 
+def cover():
+    doc = ezdxf.new("R2010")
+    doc.header["$INSUNITS"] = 4
+    slot_block = doc.blocks.new("VENT")
+    slot(slot_block, -10, 10, 0, 2)
+    screw = doc.blocks.new("SCREW")
+    screw.add_circle((0, 0), 2.25)
+    m = doc.modelspace()
+    ring = [(75 * math.cos(math.pi * k / 6), 50 * math.sin(math.pi * k / 6), 0) for k in range(12)]
+    ring = [(x * (1.18 if k % 3 == 1 else 1), y * (1.18 if k % 3 == 1 else 1), 0) for k, (x, y, _) in enumerate(ring)]
+    m.add_spline().set_closed(ring)                                             # wavy outline
+    m.add_ellipse((-28, 0), (0, 22), 0.6)                                       # window
+    m.add_blockref("VENT", (22, -14), dxfattribs={"row_count": 5, "row_spacing": 7, "rotation": 0})
+    for x, y, k in ((-58, 0, 1), (55, 0, 1), (0, 38, 1.4), (0, -38, 1.4)):
+        m.add_blockref("SCREW", (x, y), dxfattribs={"xscale": k, "yscale": k})
+    return doc
+
+
 if __name__ == "__main__":
     bracket(False).saveas(HERE / "bracket.dxf")
     bracket(True).saveas(HERE / "bracket-draft.dxf")
-    print("wrote", HERE / "bracket.dxf", "and", HERE / "bracket-draft.dxf")
+    cover().saveas(HERE / "cover.dxf")
+    print("wrote bracket.dxf, bracket-draft.dxf and cover.dxf in", HERE)

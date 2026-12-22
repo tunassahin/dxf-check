@@ -30,14 +30,15 @@ None of these stop a file from opening, which is why they reach the machine. A 0
 
 ## What it does
 
-1. **Reads** LINE, ARC, CIRCLE, LWPOLYLINE (with bulges) and the older 2D POLYLINE from model space, in any of the common units (`$INSUNITS`), including arcs written with a flipped extrusion (mirrored). Anything else (SPLINE, ELLIPSE, TEXT, block INSERTs, paper space) is counted and reported, not guessed.
+1. **Reads** LINE, ARC, CIRCLE, LWPOLYLINE (with bulges), the older 2D POLYLINE, ELLIPSE and SPLINE from model space, in any of the common units (`$INSUNITS`), including arcs written with a flipped extrusion (mirrored). **Blocks** are exploded: turned, mirrored, stretched, in arrays and inside other blocks. Anything else (TEXT, HATCH, DIMENSION, paper space) is counted and reported, not guessed.
+   - **Curves become arcs.** An ellipse, a spline (rational and uneven knots included) or an arc stretched by its block is cut into Bézier pieces, and each piece is fitted with a biarc: two arcs with a common tangent. Pieces are halved until the arcs are within **0.001 mm** of the curve, so the outline stays smooth and the file stays small. A circle that was exported as a spline comes back as one circle.
 2. **Joins** edge ends that are within 0.01 mm into nodes, drops zero-length edges and exact duplicates, and reports partial overlaps of lines and of arcs on the same circle.
 3. **Traces contours** through nodes where exactly two edges meet. Three or more edges at one point are reported as a junction.
 4. **Nests** the closed contours: even depth is a part's outline, odd depth a hole, so a disc inside a ring is a part of its own. Two outlines that cross (a hole that runs over an edge, parts that overlap) are reported with the point where they meet; outlines that only touch are not.
 5. **Checks** holes against the sheet thickness (circles by diameter, other shapes by 4A/P) and the webs between a part's holes and its edge. Both limits default to 1 × the thickness, a common rule of thumb; change them for your machine and material.
 6. **Orders the cuts** (everything inside a contour before the contour, then the nearest pierce point) and estimates the time as cutting + piercing + travel.
 
-Lengths, areas and bounding boxes are exact, arcs included. Arcs become polygons (within 0.01 mm) only for the nesting and web-width checks.
+Lengths, areas and bounding boxes are exact for lines and arcs, and within that 0.001 mm for ellipses and splines. Arcs become polygons (within 0.01 mm) only for the nesting and web-width checks.
 
 ## Cutting speeds
 
@@ -56,6 +57,8 @@ The material presets are example speeds for a **1.5 kW fibre laser**, taken from
 - Moving and rotating a part changes nothing; an inch drawing is scaled by 25.4; an R12 `POLYLINE` reads the same as an `LWPOLYLINE`; a mirrored arc lands mirrored; a hand-written R12 file with no header is read in mm with a note.
 - Each issue is triggered on purpose, just above and just below its limit: a 0.4 mm gap is open while 0.004 mm is joined, a 2.98 mm hole in 3 mm sheet is flagged while 3.00 mm is not, webs of 1.5 and 2 mm are measured within the polygon tolerance.
 - On 300 random pairs of circles, "crossing" is reported exactly when |r₁ − r₂| < distance < r₁ + r₂, and never when they only touch.
+- 60 random splines (degree 2 to 5, rational, uneven and double knots) stay within 0.001 mm of **ezdxf's own evaluation** of the curve at 301 points each; ellipses match πab and their numerically integrated perimeter; fitted arcs meet without a kink.
+- 40 blocks inserted with random turns, mirrors and scales, half of them stretched, give the same contours as **ezdxf's own explode**; so does a 3 × 2 array of nested blocks. A block that contains itself is reported, and one that expands without end is refused.
 - Holes are always cut before their outline, the travel and time add up by hand, and the feed table is never faster for thicker sheet.
 
 The drawings in the tests are written with [ezdxf](https://ezdxf.mozman.at/), an independent DXF library, so the reader is checked against files it didn't write itself.
@@ -66,7 +69,7 @@ The drawings in the tests are written with [ezdxf](https://ezdxf.mozman.at/), an
 python -m dxfcheck part.dxf --thickness 3 --material stainless
 python -m dxfcheck part.dxf -t 2 --feed 5000 --pierce 0.3 --json
 pip install -r requirements-dev.txt     # only for the tests, the examples and the figure
-pytest                                   # 31 tests, ~2 s
+pytest                                   # 55 tests, ~8 s
 python example.py
 ```
 
@@ -85,9 +88,10 @@ The command exits with 0 when the drawing is clean, 1 when it found issues and 2
 ## Limitations and roadmap
 
 - It doesn't find an outline that crosses itself, or a line that ends in the middle of another (only at its end points).
-- Splines and ellipses are reported, not cut; blocks are not exploded.
+- A spline saved with fit points only is reported, not cut: the curve between the points is up to the CAD program. So are splines and blocks that leave the XY plane, and external references.
+- Two different curves that run on top of each other are only found when they are copies.
 - The time leaves out acceleration in corners, so small parts with many short segments take longer than the estimate.
-- Next: exploding block INSERTs, flattening splines, and kerf compensation for parts that must fit together.
+- Next: kerf compensation for parts that must fit together.
 
 ## License
 

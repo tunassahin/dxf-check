@@ -14,7 +14,8 @@ The steps, in order:
 7. Order the cuts (holes before the outline around them, nearest first) and estimate the time.
 
 Every length is in mm. The polygon versions of arcs, used for nesting and web widths only, stay
-within CHORD_TOL of the true curve; lengths, areas and bounding boxes are exact.
+within CHORD_TOL of the true curve; lengths, areas and bounding boxes are exact. Ellipses and
+splines arrive here as arcs already, within 0.001 mm of the curve (see curves.py).
 """
 
 from __future__ import annotations
@@ -319,12 +320,22 @@ def _line_overlap(e: Edge, f: Edge, tol: float) -> float:
     return max(0.0, min(L, max(t0, t1)) - max(0.0, min(t0, t1)))
 
 
+def _micron(x: float) -> int:
+    """For sorting: holes in a row share an x up to round-off, which must not decide their order."""
+    return math.floor(x * 1000 + 0.5)
+
+
 def _fmt(v: float) -> str:
     return f"{v:.3g}" if abs(v) < 100 else f"{v:.0f}"
 
 
 def _at(x, y) -> str:
     return f"near ({_fmt(x)}, {_fmt(y)})"
+
+
+def _twice(source, x, y, length) -> str:
+    return (f"{source} {_at(x, y)} is drawn twice ({_fmt(length)} mm); "
+            "the copy was ignored, but a CAM program would cut it twice.")
 
 
 def feed_for(material: str, thickness: float) -> float:
@@ -361,7 +372,7 @@ def check(dwg: Drawing, s: Settings | None = None) -> Report:
 
     for reason, n in dwg.skipped.items():
         issues.append(Issue("unsupported", f"{n} {reason} {'entity' if n == 1 else 'entities'} ignored: "
-                            "the check only follows lines, arcs, circles and polylines.", math.nan, math.nan))
+                            "the check only follows lines, arcs, circles, polylines, ellipses and splines.", math.nan, math.nan))
 
     nodes = Nodes(tol)
     ends, active = [], []
@@ -369,7 +380,7 @@ def check(dwg: Drawing, s: Settings | None = None) -> Report:
         ends.append((nodes.id(e.x0, e.y0), nodes.id(e.x1, e.y1)))
 
     # zero-length edges and exact duplicates
-    seen = {}
+    seen, copied = {}, {}                          # copied: curve number -> [its issue, length drawn twice]
     for i, e in enumerate(dwg.edges):
         n0, n1 = ends[i]
         if e.length <= tol or (e.kind == "arc" and e.r <= tol):
@@ -388,22 +399,30 @@ def check(dwg: Drawing, s: Settings | None = None) -> Report:
                 mx, my = (e.x0 + e.x1) / 2, (e.y0 + e.y1) / 2
             else:
                 mx, my = e.cx + e.r * math.cos(e.a0 + e.sweep / 2), e.cy + e.r * math.sin(e.a0 + e.sweep / 2)
-            issues.append(Issue("duplicate", f"{e.source} {_at(mx, my)} is drawn twice ({_fmt(e.length)} mm); "
-                                "the copy was ignored, but a CAM program would cut it twice.", mx, my))
+            if e.curve in copied:                  # one issue for a curve, not one per piece
+                issue, length = copied[e.curve]
+                copied[e.curve][1] = length + e.length
+                issue.message = _twice(e.source, issue.x, issue.y, length + e.length)
+                continue
+            issues.append(Issue("duplicate", _twice(e.source, mx, my, e.length), mx, my))
+            if e.curve:
+                copied[e.curve] = [issues[-1], e.length]
             continue
         seen.setdefault(key, []).append(i)
         active.append(i)
 
     # partial overlaps among what is left
     lines = sorted((i for i in active if dwg.edges[i].kind == "line"),
-                   key=lambda i: (min(dwg.edges[i].x0, dwg.edges[i].x1), i))
+                   key=lambda i: (_micron(min(dwg.edges[i].x0, dwg.edges[i].x1)), i))
     for a, i in enumerate(lines):
         e = dwg.edges[i]
         xmax = max(e.x0, e.x1) + tol
         for j in lines[a + 1:]:
             f = dwg.edges[j]
-            if min(f.x0, f.x1) > xmax:
+            if min(f.x0, f.x1) > xmax + 0.001:
                 break
+            if e.curve and e.curve == f.curve:     # neighbours in one fitted curve
+                continue
             if min(f.y0, f.y1) > max(e.y0, e.y1) + tol or max(f.y0, f.y1) < min(e.y0, e.y1) - tol:
                 continue
             ov = _line_overlap(e, f, tol)
@@ -411,12 +430,14 @@ def check(dwg: Drawing, s: Settings | None = None) -> Report:
                 x, y = (f.x0 + f.x1) / 2, (f.y0 + f.y1) / 2
                 issues.append(Issue("overlap", f"Two lines overlap for {_fmt(ov)} mm {_at(x, y)}: "
                                     "that stretch would be cut twice.", x, y))
-    arcs = [i for i in active if dwg.edges[i].kind == "arc"]
+    arcs = sorted((i for i in active if dwg.edges[i].kind == "arc"), key=lambda i: (_micron(dwg.edges[i].cx), i))
     for a, i in enumerate(arcs):
         e = dwg.edges[i]
         for j in arcs[a + 1:]:
             f = dwg.edges[j]
-            if math.hypot(e.cx - f.cx, e.cy - f.cy) > tol or abs(e.r - f.r) > tol:
+            if f.cx - e.cx > tol + 0.001:
+                break
+            if math.hypot(e.cx - f.cx, e.cy - f.cy) > tol or abs(e.r - f.r) > tol or (e.curve and e.curve == f.curve):
                 continue
             ov = _arc_overlap(e, f) * e.r
             if ov > tol:
@@ -493,7 +514,7 @@ def check(dwg: Drawing, s: Settings | None = None) -> Report:
                 continue
             if inside(c.poly[0], o.poly):
                 depth += 1
-                if best < 0 or abs(o.area) < abs(contours[best].area):
+                if best < 0 or abs(o.area) < abs(contours[best].area) * (1 - 1e-9):
                     best = m
         c.depth, c.parent = depth, best
         if c.closed:
@@ -515,11 +536,11 @@ def check(dwg: Drawing, s: Settings | None = None) -> Report:
                                 f"it cuts, but no part drops out.{hint}", x0, y0))
 
     # closed contours that cross: neither part nor hole comes out as drawn
-    by_x = sorted(closed_ids, key=lambda k: (contours[k].bbox[0], k))
+    by_x = sorted(closed_ids, key=lambda k: (_micron(contours[k].bbox[0]), k))
     crossed = set()
     for a, i in enumerate(by_x):
         for j in by_x[a + 1:]:
-            if contours[j].bbox[0] > contours[i].bbox[2]:
+            if contours[j].bbox[0] > contours[i].bbox[2] + 0.001:
                 break
             x = crossing(contours[i], contours[j], tol)
             if x is not None:
@@ -542,10 +563,10 @@ def check(dwg: Drawing, s: Settings | None = None) -> Report:
                                 f"({s.hole_factor:g} x the {t:g} mm sheet): it may not cut cleanly.", x, y))
     w = s.web_factor * t
     for p in parts:
-        group = sorted([p["outline"]] + p["holes"], key=lambda k: (contours[k].bbox[0], k))
+        group = sorted([p["outline"]] + p["holes"], key=lambda k: (_micron(contours[k].bbox[0]), k))
         for a in range(len(group)):
             for b in range(a + 1, len(group)):
-                if contours[group[b]].bbox[0] - contours[group[a]].bbox[2] > w:
+                if contours[group[b]].bbox[0] - contours[group[a]].bbox[2] > w + 0.001:
                     break
                 if (min(group[a], group[b]), max(group[a], group[b])) in crossed:
                     continue                                       # said already; not "a web of 0 mm" as well
