@@ -212,7 +212,9 @@ def gap(p: Contour, q: Contour, w: float):
             r = _seg_seg(a, b, c, d)
             if best is None or r[0] < best[0] - 1e-9:
                 best = r
-    return best if best is not None and best[0] < w else None
+    if best is None or best[0] >= w:
+        return None
+    return best if best[0] > 1e-9 else (0.0, *best[1:])
 
 
 def crossing(p: Contour, q: Contour, tol: float):
