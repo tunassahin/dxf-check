@@ -327,3 +327,69 @@ def test_feed_table():
         feed_for("aluminium", 6)
     with pytest.raises(ValueError, match="Unknown"):
         feed_for("wood", 3)
+
+
+# ------------------------------------------------------------------ contours that cross
+
+def rect(m, x, y, w, h):
+    m.add_lwpolyline([(x, y), (x + w, y), (x + w, y + h), (x, y + h)], close=True)
+
+
+def crossings(rep):
+    return [i for i in rep.issues if i.kind == "crossing"]
+
+
+def test_a_hole_over_the_edge_is_reported():
+    """It used to pass without a word and count as a second part."""
+    rep = run(dxf(lambda m: (rect(m, 0, 0, 100, 50), m.add_circle((100, 25), 10))))
+    (i,) = crossings(rep)
+    assert (i.x, abs(i.y - 25)) == pytest.approx((100, 10), abs=0.02)
+
+
+def test_overlapping_parts_and_a_plus_sign_are_reported():
+    assert len(crossings(run(dxf(lambda m: (rect(m, 0, 0, 100, 50), rect(m, 80, 20, 100, 50)))))) == 1
+    # no corner of either rectangle lies inside the other one
+    assert len(crossings(run(dxf(lambda m: (rect(m, 0, 40, 100, 20), rect(m, 40, 0, 20, 100)))))) == 1
+
+
+def test_contours_that_only_touch_do_not_cross():
+    touching = [
+        lambda m: (rect(m, 0, 0, 100, 50), rect(m, 0, 10, 20, 20)),                 # shares an edge, inside
+        lambda m: (rect(m, 0, 0, 100, 50), rect(m, 100, 0, 50, 50)),                # common cut line, side by side
+        lambda m: (rect(m, 0, 0, 100, 50), m.add_circle((90, 25), 10)),             # tangent from inside
+        lambda m: (rect(m, 0, 0, 100, 50), m.add_circle((112, 25), 12)),            # tangent from outside
+        lambda m: (m.add_circle((0, 0), 30), m.add_circle((20, 0), 10)),            # circle in a circle, tangent
+        lambda m: (m.add_circle((0, 0), 30), m.add_circle((50, 0), 20)),
+        lambda m: (rect(m, 0, 0, 100, 50), m.add_circle((50, 25), 10)),
+    ]
+    for b in touching:
+        assert crossings(run(dxf(b))) == []
+
+
+def test_random_circles_cross_exactly_when_geometry_says_so():
+    rng = random.Random(8)
+    seen = [0, 0]
+    for _ in range(300):
+        r0, r1, d = rng.uniform(2, 40), rng.uniform(2, 40), rng.uniform(0, 80)
+        a, ox, oy = rng.uniform(0, 2 * PI), rng.uniform(-50, 50), rng.uniform(-50, 50)
+        depth = min(r0 + r1 - d, d - abs(r0 - r1))           # > 0 when the circles intersect
+        if abs(depth) < 0.1:
+            continue
+        rep = run(dxf(lambda m: (m.add_circle((ox, oy), r0), m.add_circle((ox + d * math.cos(a), oy + d * math.sin(a)), r1))))
+        assert len(crossings(rep)) == (depth > 0), (r0, r1, d)
+        seen[depth > 0] += 1
+        for i in crossings(rep):
+            assert math.hypot(i.x - ox, i.y - oy) == pytest.approx(r0, abs=0.03)
+    assert min(seen) > 50
+
+
+def test_two_holes_that_cross_are_one_issue_not_also_a_web_of_zero():
+    rep = run(dxf(lambda m: (rect(m, 0, 0, 100, 60), m.add_circle((50, 30), 10), m.add_circle((62, 30), 6))))
+    assert [i.kind for i in rep.issues] == ["crossing"]
+
+
+def test_impossible_settings_are_rejected():
+    data = dxf(lambda m: rect(m, 0, 0, 10, 10))
+    for kw in ({"feed": -5}, {"thickness": 0, "feed": 1000}, {"rapid": 0}, {"pierce": -1}):
+        with pytest.raises(ValueError):
+            run(data, **kw)

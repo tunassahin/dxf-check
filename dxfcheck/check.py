@@ -10,7 +10,8 @@ The steps, in order:
 4. Nest the closed contours. Even depth = the outline of a part, odd depth = a hole in it.
 5. Check holes against the sheet thickness (a hole smaller than about the thickness doesn't cut
    cleanly) and the webs between holes and edges.
-6. Order the cuts (holes before the outline around them, nearest first) and estimate the time.
+6. Look for closed contours that cross each other, such as a hole that runs over the edge.
+7. Order the cuts (holes before the outline around them, nearest first) and estimate the time.
 
 Every length is in mm. The polygon versions of arcs, used for nesting and web widths only, stay
 within CHORD_TOL of the true curve; lengths, areas and bounding boxes are exact.
@@ -183,7 +184,7 @@ def _seg_seg(a, b, c, d):
     best = None
     for p, s0, s1 in ((a, c, d), (b, c, d), (c, a, b), (d, a, b)):
         dist, qx, qy = _pt_seg(*p, *s0, *s1)
-        if best is None or dist < best[0]:
+        if best is None or dist < best[0] - 1e-9:              # on a tie the first pair stays
             best = (dist, (p[0] + qx) / 2, (p[1] + qy) / 2)
     return best
 
@@ -208,9 +209,63 @@ def gap(p: Contour, q: Contour, w: float):
     for a, b in sp:
         for c, d in sq:
             r = _seg_seg(a, b, c, d)
-            if best is None or r[0] < best[0]:
+            if best is None or r[0] < best[0] - 1e-9:
                 best = r
     return best if best is not None and best[0] < w else None
+
+
+def crossing(p: Contour, q: Contour, tol: float):
+    """Where closed contour q passes from inside p to outside it (or back), or None.
+
+    q is walked piece by piece, cut at every point where it meets p, and each piece is
+    inside or outside p. Pieces that stay within `clear` of p's edge don't count: arcs are
+    polygons here, up to CHORD_TOL off the true curve, and contours that only touch or
+    share an edge are not crossing.
+    """
+    if p.bbox[0] > q.bbox[2] or q.bbox[0] > p.bbox[2] or p.bbox[1] > q.bbox[3] or q.bbox[1] > p.bbox[3]:
+        return None
+    clear = 2 * (tol + CHORD_TOL)
+    near = _segments_near(p.poly, q.bbox, clear)
+    if not near:
+        return None
+    n = len(q.poly)
+    cuts = {}                                      # segment of q -> parameters where it meets p
+    for k in range(n):
+        c, d = q.poly[k], q.poly[(k + 1) % n]
+        dx, dy = d[0] - c[0], d[1] - c[1]
+        x0, x1, y0, y1 = min(c[0], d[0]) - tol, max(c[0], d[0]) + tol, min(c[1], d[1]) - tol, max(c[1], d[1]) + tol
+        for a, b in near:
+            if (a[0] < x0 and b[0] < x0) or (a[0] > x1 and b[0] > x1) or (a[1] < y0 and b[1] < y0) or (a[1] > y1 and b[1] > y1):
+                continue
+            ex, ey = b[0] - a[0], b[1] - a[1]
+            den = dx * ey - dy * ex
+            if abs(den) <= 1e-9 * math.hypot(dx, dy) * math.hypot(ex, ey):       # parallel
+                continue
+            t = ((a[0] - c[0]) * ey - (a[1] - c[1]) * ex) / den
+            u = ((a[0] - c[0]) * dy - (a[1] - c[1]) * dx) / den
+            if -1e-9 <= t <= 1 + 1e-9 and -1e-9 <= u <= 1 + 1e-9:
+                cuts.setdefault(k, []).append(t)
+    if not cuts:
+        return None
+
+    state, meet = None, None
+    for k in range(n):
+        c, d = q.poly[k], q.poly[(k + 1) % n]
+        dx, dy = d[0] - c[0], d[1] - c[1]
+        t0 = 0.0
+        for t1, met in [(t, True) for t in sorted(cuts.get(k, ()))] + [(1.0, False)]:
+            if t1 - t0 > 1e-9:
+                tm = (t0 + t1) / 2
+                x, y = c[0] + tm * dx, c[1] + tm * dy
+                now = inside((x, y), p.poly)
+                if now != state and all(_pt_seg(x, y, *a, *b)[0] > clear for a, b in near):
+                    if state is not None:
+                        return meet if meet is not None else (x, y)
+                    state = now
+            if met:
+                meet = (c[0] + t1 * dx, c[1] + t1 * dy)
+                t0 = t1
+    return None
 
 
 # ---------------------------------------------------------------- nodes and clean-up
@@ -294,6 +349,12 @@ def feed_for(material: str, thickness: float) -> float:
 
 def check(dwg: Drawing, s: Settings | None = None) -> Report:
     s = s or Settings()
+    if s.thickness <= 0:
+        raise ValueError("Thickness must be positive.")
+    if s.feed is not None and s.feed <= 0:
+        raise ValueError("The cutting speed must be positive.")
+    if s.rapid <= 0 or s.pierce < 0:
+        raise ValueError("The travel speed must be positive and the pierce time not negative.")
     tol = s.tol
     feed = s.feed if s.feed else feed_for(s.material, s.thickness)
     issues = []
@@ -453,6 +514,19 @@ def check(dwg: Drawing, s: Settings | None = None) -> Report:
             issues.append(Issue("open", f"Open contour, {_fmt(c.length)} mm long, ends {_fmt(g)} mm apart {_at(x0, y0)}: "
                                 f"it cuts, but no part drops out.{hint}", x0, y0))
 
+    # closed contours that cross: neither part nor hole comes out as drawn
+    by_x = sorted(closed_ids, key=lambda k: (contours[k].bbox[0], k))
+    crossed = set()
+    for a, i in enumerate(by_x):
+        for j in by_x[a + 1:]:
+            if contours[j].bbox[0] > contours[i].bbox[2]:
+                break
+            x = crossing(contours[i], contours[j], tol)
+            if x is not None:
+                crossed.add((min(i, j), max(i, j)))
+                issues.append(Issue("crossing", f"Two closed outlines cross {_at(*x)}: a hole that runs over an edge, "
+                                    "or parts that overlap. Neither comes out as drawn.", x[0], x[1]))
+
     # holes and webs against the thickness
     t = s.thickness
     for k, c in enumerate(contours):
@@ -473,6 +547,8 @@ def check(dwg: Drawing, s: Settings | None = None) -> Report:
             for b in range(a + 1, len(group)):
                 if contours[group[b]].bbox[0] - contours[group[a]].bbox[2] > w:
                     break
+                if (min(group[a], group[b]), max(group[a], group[b])) in crossed:
+                    continue                                       # said already; not "a web of 0 mm" as well
                 r = gap(contours[group[a]], contours[group[b]], w)
                 if r is not None:
                     issues.append(Issue("narrow-web", f"Web of {_fmt(r[0])} mm {_at(r[1], r[2])}, narrower than "
@@ -508,8 +584,8 @@ def check(dwg: Drawing, s: Settings | None = None) -> Report:
     cut = sum(c.length for c in contours)
     time = {"cutting": cut / feed * 60, "piercing": len(contours) * s.pierce, "travel": travel / s.rapid * 60}
     time["total"] = time["cutting"] + time["piercing"] + time["travel"]
-    order_rank = {"unsupported": 0, "open": 1, "duplicate": 2, "overlap": 3, "junction": 4,
-                  "small-hole": 5, "narrow-web": 6, "zero-length": 7}
+    order_rank = {"unsupported": 0, "open": 1, "crossing": 2, "duplicate": 3, "overlap": 4, "junction": 5,
+                  "small-hole": 6, "narrow-web": 7, "zero-length": 8}
     issues.sort(key=lambda i: order_rank.get(i.kind, 9))
     return Report(dwg.units, dict(dwg.entities), dict(dwg.skipped), list(dwg.notes), bbox, cut, contours, parts,
                   issues, order, travel, feed, time)
