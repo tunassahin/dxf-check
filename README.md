@@ -1,10 +1,10 @@
-# dxf-check — will this DXF cut?
+# dxf-check
 
 ![tests](https://github.com/tunassahin/dxf-check/actions/workflows/tests.yml/badge.svg)
 
-A small, tested Python tool that reads a 2D DXF and checks it **the way a laser or CNC operator would before cutting**: are the outlines closed, is anything drawn twice, are the holes big enough for the sheet, are the webs wide enough, and roughly how long will it take. No dependencies; the DXF reader is written from the format reference.
+Will this DXF cut? It reads a 2D DXF and looks for the things that go wrong on a laser or a CNC: outlines that aren't closed, lines drawn twice, holes too small for the sheet and webs too narrow. It also estimates how long the cut takes. There are no dependencies; the DXF reader is written from the format reference.
 
-**Try it in the browser:** [tunasahin.com/projects/dxf-check](https://tunasahin.com/projects/dxf-check/). Drop a DXF on the page; it is read in the browser and never uploaded.
+Try it in the browser: [tunasahin.com/projects/dxf-check](https://tunasahin.com/projects/dxf-check/). Drop a DXF on the page; it is read in the browser and never uploaded.
 
 ![a draft bracket with four issues, and the fixed bracket with its cutting order](docs/check.png)
 
@@ -30,19 +30,19 @@ None of these stop a file from opening, which is why they reach the machine. A 0
 
 ## What it does
 
-1. **Reads** LINE, ARC, CIRCLE, LWPOLYLINE (with bulges), the older 2D POLYLINE, ELLIPSE and SPLINE from model space, in any of the common units (`$INSUNITS`), including arcs written with a flipped extrusion (mirrored). **Blocks** are exploded: turned, mirrored, stretched, in arrays and inside other blocks. Anything else (TEXT, HATCH, DIMENSION, paper space) is counted and reported, not guessed.
-   - **Curves become arcs.** An ellipse, a spline (rational and uneven knots included) or an arc stretched by its block is cut into Bézier pieces, and each piece is fitted with a biarc: two arcs with a common tangent. Pieces are halved until the arcs are within **0.001 mm** of the curve, so the outline stays smooth and the file stays small. A circle that was exported as a spline comes back as one circle.
-2. **Joins** edge ends that are within 0.01 mm into nodes, drops zero-length edges and exact duplicates, and reports partial overlaps of lines and of arcs on the same circle.
-3. **Traces contours** through nodes where exactly two edges meet. Three or more edges at one point are reported as a junction.
-4. **Nests** the closed contours: even depth is a part's outline, odd depth a hole, so a disc inside a ring is a part of its own. Two outlines that cross (a hole that runs over an edge, parts that overlap) are reported with the point where they meet; outlines that only touch are not.
-5. **Checks** holes against the sheet thickness (circles by diameter, other shapes by 4A/P) and the webs between a part's holes and its edge. Both limits default to 1 × the thickness, a common rule of thumb; change them for your machine and material.
-6. **Orders the cuts** (everything inside a contour before the contour, then the nearest pierce point) and estimates the time as cutting + piercing + travel.
+1. Reads LINE, ARC, CIRCLE, LWPOLYLINE (with bulges), the older 2D POLYLINE, ELLIPSE and SPLINE from model space, in any of the common units (`$INSUNITS`), including arcs written with a flipped extrusion (mirrored). Blocks are exploded: turned, mirrored, stretched, in arrays and inside other blocks. Anything else (TEXT, HATCH, DIMENSION, paper space) is counted, reported and left out.
+   - Curves become arcs. An ellipse, a spline (rational and uneven knots included) or an arc stretched by its block is cut into Bézier pieces, and each piece is fitted with a biarc: two arcs with a common tangent. Pieces are halved until the arcs are within 0.001 mm of the curve, so the outline stays smooth and the file stays small. A circle that was exported as a spline comes back as one circle.
+2. Joins edge ends that are within 0.01 mm into nodes, drops zero-length edges and exact duplicates, and reports partial overlaps of lines and of arcs on the same circle.
+3. Traces contours through nodes where exactly two edges meet. Three or more edges at one point are reported as a junction.
+4. Nests the closed contours: even depth is a part's outline, odd depth a hole, so a disc inside a ring is a part of its own. Two outlines that cross (a hole that runs over an edge, parts that overlap) are reported with the point where they meet; outlines that only touch are not.
+5. Checks holes against the sheet thickness (circles by diameter, other shapes by 4A/P) and the webs between a part's holes and its edge. Both limits default to 1 × the thickness, a common rule of thumb; change them for your machine and material.
+6. Orders the cuts (everything inside a contour before the contour, then the nearest pierce point) and estimates the time as cutting + piercing + travel.
 
 Lengths, areas and bounding boxes are exact for lines and arcs, and within that 0.001 mm for ellipses and splines. Arcs become polygons (within 0.01 mm) only for the nesting and web-width checks.
 
 ## Cutting speeds
 
-The material presets are example speeds for a **1.5 kW fibre laser**, taken from the low end of the 1.5 kW columns of published vendor cut charts (mild steel with O₂, stainless and aluminium with N₂) and interpolated as a power law between the listed thicknesses. They are starting points, not your machine: pass `--feed` (mm/min) from your own cut chart for real estimates.
+The material presets are example speeds for a 1.5 kW fibre laser, taken from the low end of the 1.5 kW columns of published vendor cut charts (mild steel with O₂, stainless and aluminium with N₂) and interpolated as a power law between the listed thicknesses. Your machine will be different: pass `--feed` (mm/min) from your own cut chart for real estimates.
 
 | Material | Thicknesses in the table | 3 mm |
 |---|---|---|
@@ -52,13 +52,13 @@ The material presets are example speeds for a **1.5 kW fibre laser**, taken from
 
 ## Verification (tests)
 
-- A plate with three holes, a rounded rectangle (bulge arcs), a clockwise slot with negative bulges and the same slot drawn as lines and arcs all give their **exact area, perimeter and bounding box**.
+- A plate with three holes, a rounded rectangle (bulge arcs), a clockwise slot with negative bulges and the same slot drawn as lines and arcs all give their exact area, perimeter and bounding box.
 - On 20 random polylines with bulges, the area matches arcs built independently by ezdxf's `bulge_to_arc` to 1e-7.
 - Moving and rotating a part changes nothing; an inch drawing is scaled by 25.4; an R12 `POLYLINE` reads the same as an `LWPOLYLINE`; a mirrored arc lands mirrored; a hand-written R12 file with no header is read in mm with a note.
 - Each issue is triggered on purpose, just above and just below its limit: a 0.4 mm gap is open while 0.004 mm is joined, a 2.98 mm hole in 3 mm sheet is flagged while 3.00 mm is not, webs of 1.5 and 2 mm are measured within the polygon tolerance.
 - On 300 random pairs of circles, "crossing" is reported exactly when |r₁ − r₂| < distance < r₁ + r₂, and never when they only touch.
-- 60 random splines (degree 2 to 5, rational, uneven and double knots) stay within 0.001 mm of **ezdxf's own evaluation** of the curve at 301 points each; ellipses match πab and their numerically integrated perimeter; fitted arcs meet without a kink.
-- 40 blocks inserted with random turns, mirrors and scales, half of them stretched, give the same contours as **ezdxf's own explode**; so does a 3 × 2 array of nested blocks. A block that contains itself is reported, and one that expands without end is refused.
+- 60 random splines (degree 2 to 5, rational, uneven and double knots) stay within 0.001 mm of ezdxf's own evaluation of the curve at 301 points each; ellipses match πab and their numerically integrated perimeter; fitted arcs meet without a kink.
+- 40 blocks inserted with random turns, mirrors and scales, half of them stretched, give the same contours as ezdxf's own explode; so does a 3 × 2 array of nested blocks. A block that contains itself is reported, and one that expands without end is refused.
 - Holes are always cut before their outline, the travel and time add up by hand, and the feed table is never faster for thicker sheet.
 
 The drawings in the tests are written with [ezdxf](https://ezdxf.mozman.at/), an independent DXF library, so the reader is checked against files it didn't write itself.
