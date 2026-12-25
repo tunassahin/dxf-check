@@ -93,7 +93,7 @@ A language model that is shown a DXF guesses whether it will cut. `dxfcheck-mcp`
 In Claude Code, with [uv](https://docs.astral.sh/uv/) installed:
 
 ```bash
-claude mcp add dxf-check -- uvx --from "dxfcheck[mcp] @ git+https://github.com/tunassahin/dxf-check" dxfcheck-mcp
+claude mcp add dxf-check -- uvx --python 3.12 --from "dxfcheck[mcp] @ git+https://github.com/tunassahin/dxf-check" dxfcheck-mcp
 ```
 
 In Claude Desktop, open Settings → Developer → Edit Config and add:
@@ -103,7 +103,7 @@ In Claude Desktop, open Settings → Developer → Edit Config and add:
   "mcpServers": {
     "dxf-check": {
       "command": "uvx",
-      "args": ["--from", "dxfcheck[mcp] @ git+https://github.com/tunassahin/dxf-check", "dxfcheck-mcp"]
+      "args": ["--python", "3.12", "--from", "dxfcheck[mcp] @ git+https://github.com/tunassahin/dxf-check", "dxfcheck-mcp"]
     }
   }
 }
