@@ -1,18 +1,25 @@
 # dxf-check
 
+<!-- mcp-name: io.github.tunassahin/dxf-check -->
+
 ![tests](https://github.com/tunassahin/dxf-check/actions/workflows/tests.yml/badge.svg)
 
 Will this DXF cut? It reads a 2D DXF and looks for the things that go wrong on a laser or a CNC: outlines that aren't closed, lines drawn twice, holes too small for the sheet and webs too narrow. It also estimates how long the cut takes. There are no dependencies; the DXF reader is written from the format reference.
 
 Try it in the browser: [tunasahin.com/projects/dxf-check](https://tunasahin.com/projects/dxf-check/). Drop a DXF on the page; it is read in the browser and never uploaded.
 
-![a draft bracket with four issues, and the fixed bracket with its cutting order](docs/check.png)
+![a draft bracket with four issues, and the fixed bracket with its cutting order](https://raw.githubusercontent.com/tunassahin/dxf-check/main/docs/check.png)
 
 *Left: a bracket's first draft in 3 mm steel. Right: the fixed drawing, with holes cut before the outline around them and the head moving to the nearest pierce point next.*
 
+```bash
+pip install dxfcheck
+dxfcheck part.dxf --thickness 3
+```
+
 ## The worked example
 
-`python example.py` checks [`examples/bracket-draft.dxf`](examples/bracket-draft.dxf) for 3 mm mild steel:
+`python example.py` checks [`examples/bracket-draft.dxf`](https://github.com/tunassahin/dxf-check/blob/main/examples/bracket-draft.dxf) for 3 mm mild steel:
 
 ```
 Parts: 1, holes: 6, open contours: 1
@@ -26,7 +33,7 @@ Time at 3.60 m/min: 20.1 s (cutting 14.6, piercing 4.0, travel 1.5)
   [narrow-web] Web of 2 mm near (1, 75), narrower than 3 mm (1 x the sheet): it may warp or burn through.
 ```
 
-None of these stop a file from opening, which is why they reach the machine. A 0.2 mm gap in a slot means the slug stays attached; a line exported twice is cut twice and burns the edge. [`examples/bracket.dxf`](examples/bracket.dxf) is the fixed drawing: no issues, 884 mm of cutting, about 20 s per part.
+None of these stop a file from opening, which is why they reach the machine. A 0.2 mm gap in a slot means the slug stays attached; a line exported twice is cut twice and burns the edge. [`examples/bracket.dxf`](https://github.com/tunassahin/dxf-check/blob/main/examples/bracket.dxf) is the fixed drawing: no issues, 884 mm of cutting, about 20 s per part.
 
 ## What it does
 
@@ -67,10 +74,10 @@ The drawings in the tests are written with [ezdxf](https://ezdxf.mozman.at/), an
 ## Usage
 
 ```bash
-python -m dxfcheck part.dxf --thickness 3 --material stainless
-python -m dxfcheck part.dxf -t 2 --feed 5000 --pierce 0.3 --json
+dxfcheck part.dxf --thickness 3 --material stainless
+dxfcheck part.dxf -t 2 --feed 5000 --pierce 0.3 --json
 pip install -r requirements-dev.txt     # only for the tests, the examples and the figure
-pytest                                   # 63 tests, ~15 s
+pytest                                   # 64 tests, ~15 s
 python example.py
 ```
 
@@ -88,12 +95,12 @@ The command exits with 0 when the drawing is clean, 1 when it found issues and 2
 
 ## Use it from Claude
 
-A language model that is shown a DXF guesses whether it will cut. `dxfcheck-mcp` lets it ask this library. It is a [Model Context Protocol](https://modelcontextprotocol.io) server with one tool, `check_dxf`. It runs on your computer, reads only the file it is given and sends nothing anywhere itself; the report goes back to the assistant that asked.
+A language model that is shown a DXF guesses whether it will cut. `dxfcheck mcp` lets it ask this library. It is a [Model Context Protocol](https://modelcontextprotocol.io) server with one tool, `check_dxf`. It runs on your computer, reads only the file it is given and sends nothing anywhere itself; the report goes back to the assistant that asked.
 
 In Claude Code, with [uv](https://docs.astral.sh/uv/) installed:
 
 ```bash
-claude mcp add dxf-check -- uvx --python 3.12 --from "dxfcheck[mcp] @ git+https://github.com/tunassahin/dxf-check" dxfcheck-mcp
+claude mcp add dxf-check -- uvx --python 3.12 "dxfcheck[mcp]" mcp
 ```
 
 In Claude Desktop, open Settings → Developer → Edit Config and add:
@@ -103,7 +110,7 @@ In Claude Desktop, open Settings → Developer → Edit Config and add:
   "mcpServers": {
     "dxf-check": {
       "command": "uvx",
-      "args": ["--python", "3.12", "--from", "dxfcheck[mcp] @ git+https://github.com/tunassahin/dxf-check", "dxfcheck-mcp"]
+      "args": ["--python", "3.12", "dxfcheck[mcp]", "mcp"]
     }
   }
 }

@@ -1,0 +1,41 @@
+# A GitHub release goes to PyPI, then to the MCP Registry, where AI assistants look for tools. No password
+# or token is stored here: both trust this workflow through GitHub's own identity (OIDC).
+name: publish
+
+on:
+  release:
+    types: [published]
+
+jobs:
+  pypi:
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install build -r requirements-dev.txt
+      - run: pytest -q
+      - run: test "v$(python -c 'import dxfcheck; print(dxfcheck.__version__)')" = "${{ github.event.release.tag_name }}"
+      - run: python -m build
+      - uses: pypa/gh-action-pypi-publish@release/v1
+
+  mcp-registry:
+    needs: pypi
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/mcp-publisher
+      - name: Wait until PyPI shows this version
+        run: |
+          v=$(python3 -c 'import json; print(json.load(open("server.json"))["packages"][0]["version"])')
+          for i in $(seq 40); do curl -fsS -o /dev/null "https://pypi.org/pypi/dxfcheck/$v/json" && exit 0; sleep 15; done; exit 1
+      - run: ./mcp-publisher login github-oidc
+      - run: ./mcp-publisher publish

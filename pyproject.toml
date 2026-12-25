@@ -1,14 +1,24 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "dxfcheck"
-version = "1.3.0"
-description = "Check a 2D DXF before it goes to the laser or the CNC router"
+description = "Check a 2D DXF before it goes to the laser or the CNC router, from Python, the command line or Claude"
 readme = "README.md"
 requires-python = ">=3.10"
-license = { text = "MIT" }
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Tuna Şahin", email = "contact@tunasahin.com" }]
+keywords = ["dxf", "cnc", "laser-cutting", "cad", "cam", "manufacturing", "mcp"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Manufacturing",
+    "Intended Audience :: Developers",
+    "Programming Language :: Python :: 3",
+    "Topic :: Scientific/Engineering",
+]
+dynamic = ["version"]
 
 [project.optional-dependencies]
 mcp = ["mcp>=2"]
@@ -17,5 +27,12 @@ mcp = ["mcp>=2"]
 dxfcheck = "dxfcheck.__main__:main"
 dxfcheck-mcp = "dxfcheck.mcp_server:main"
 
+[project.urls]
+Homepage = "https://tunasahin.com/projects/dxf-check/"
+Source = "https://github.com/tunassahin/dxf-check"
+
 [tool.setuptools]
 packages = ["dxfcheck"]
+
+[tool.setuptools.dynamic]
+version = { attr = "dxfcheck._version.__version__" }

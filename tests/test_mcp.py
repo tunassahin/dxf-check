@@ -72,3 +72,17 @@ def test_over_stdio():
     error, text = call(StdioServerParameters(command=sys.executable, args=["-m", "dxfcheck.mcp_server"], cwd=str(ROOT)),
                        path=str(DRAFT), thickness=3)
     assert not error and "4 issues" in text
+
+
+def test_the_command_that_the_registry_starts():
+    """`dxfcheck mcp`, and one version everywhere."""
+    import json
+    import dxfcheck
+    error, text = call(StdioServerParameters(command=sys.executable, args=["-m", "dxfcheck", "mcp"], cwd=str(ROOT)),
+                       path=str(DRAFT), thickness=3)
+    assert not error and "4 issues" in text
+    entry = json.loads((ROOT / "server.json").read_text())
+    package, = entry["packages"]
+    assert entry["version"] == package["version"] == dxfcheck.__version__
+    assert len(entry["description"]) <= 100
+    assert f"<!-- mcp-name: {entry['name']} -->" in (ROOT / "README.md").read_text()

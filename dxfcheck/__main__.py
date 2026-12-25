@@ -1,14 +1,31 @@
-"""python -m dxfcheck part.dxf --thickness 3 --material stainless"""
+"""python -m dxfcheck part.dxf --thickness 3 --material stainless
+
+`dxfcheck mcp` starts the server for an AI assistant instead (needs the extra: pip install "dxfcheck[mcp]").
+"""
 
 import argparse
 import json
 import sys
 
-from . import FEEDS, check_file, summary
+from . import FEEDS, __version__, check_file, summary
+
+
+def serve() -> int:
+    try:
+        from .mcp_server import main as run
+    except ImportError as err:
+        print(f'error: the server needs the mcp package: pip install "dxfcheck[mcp]" ({err})', file=sys.stderr)
+        return 2
+    run()
+    return 0
 
 
 def main(argv=None) -> int:
-    ap = argparse.ArgumentParser(prog="python -m dxfcheck", description="Check a 2D DXF before cutting.")
+    if (sys.argv[1:] if argv is None else list(argv)) == ["mcp"]:
+        return serve()
+    ap = argparse.ArgumentParser(prog="dxfcheck", description="Check a 2D DXF before cutting.",
+                                 epilog="`dxfcheck mcp` starts the server for an AI assistant.")
+    ap.add_argument("--version", action="version", version=__version__)
     ap.add_argument("file")
     ap.add_argument("-t", "--thickness", type=float, default=2.0, help="sheet thickness in mm (default 2)")
     ap.add_argument("-m", "--material", default="mild-steel", choices=list(FEEDS))

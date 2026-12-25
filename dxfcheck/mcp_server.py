@@ -4,8 +4,8 @@ A language model that is shown a DXF guesses whether it will cut. With this serv
 the answer comes from the same geometry checks as the command line. It only reads the file it is
 given, writes nothing and opens no network connection.
 
-    pip install "dxfcheck[mcp] @ git+https://github.com/tunassahin/dxf-check"
-    dxfcheck-mcp                      # started by the assistant, not by hand
+    pip install "dxfcheck[mcp]"
+    dxfcheck mcp                      # started by the assistant, not by hand
 """
 
 from __future__ import annotations
@@ -19,7 +19,7 @@ from mcp.server import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 
-from . import check_file, summary
+from . import __version__, check_file, summary
 
 MAX_BYTES = 50_000_000
 

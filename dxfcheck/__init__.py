@@ -1,5 +1,6 @@
 """dxf-check: check a 2D DXF before it goes to the laser or the CNC router."""
 
+from ._version import __version__
 from .check import FEEDS, Contour, Issue, Report, Settings, check, feed_for
 from .reader import Drawing, Edge, arc, bulge_edge, line, read_dxf
 

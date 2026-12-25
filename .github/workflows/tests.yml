@@ -14,3 +14,24 @@ jobs:
       - run: pytest -q
       - run: python example.py
       - run: python -m dxfcheck examples/bracket.dxf -t 3
+
+  package:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python: ["3.10", "3.14"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: pip install ".[mcp]" -r requirements-dev.txt
+      - run: dxfcheck examples/bracket.dxf -t 3
+      - run: pytest -q
+
+  registry-entry:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/mcp-publisher
+      - run: ./mcp-publisher validate server.json
