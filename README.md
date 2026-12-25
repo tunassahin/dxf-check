@@ -118,6 +118,19 @@ In Claude Desktop, open Settings → Developer → Edit Config and add:
 
 If it doesn't start, write the full path of `uvx` (`which uvx`) as the command. Then ask, for example, "Will ~/Desktop/bracket.dxf cut from 3 mm steel?" The tool has no default thickness, so the assistant has to ask you for it.
 
+## Demo: a price inside the chat
+
+`demo/` is a small connector for a laser-cutting shop. The assistant opens a window in the chat, the user chooses a DXF there, and the server checks it and answers with a price. The rates are made up. The same window runs in the browser at [tunasahin.com/demo/dxf-price](https://tunasahin.com/demo/dxf-price/).
+
+The window is needed because Claude doesn't pass a file attached to the chat on to a connector added by its address ([Anthropic's help page](https://support.claude.com/en/articles/18534325-send-files-to-connected-apps-and-save-files-from-them), read on 25 December 2026). It follows the MCP Apps extension and was tested with that project's own host library, not yet inside Claude.
+
+```bash
+pip install -e ".[mcp]" uvicorn
+python -m demo.server          # http://127.0.0.1:8000/mcp
+```
+
+`render.yaml` starts it on Render's free plan. The demo is not part of the PyPI package.
+
 ## Limitations and roadmap
 
 - It doesn't find an outline that crosses itself, or a line that ends in the middle of another (only at its end points).

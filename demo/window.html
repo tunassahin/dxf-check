@@ -1,0 +1,200 @@
+<style>
+.dq { --i: var(--color-text-primary, var(--ink, #16181d)); --m: var(--color-text-secondary, var(--muted, #5d636e));
+  --p: var(--color-background-primary, var(--paper, #fbfaf7)); --s: var(--color-background-secondary, var(--bg, #f4f2ee));
+  --l: var(--color-border-secondary, var(--line, #d9d5cc)); --a: var(--accent, #c2410c); --good: var(--color-text-success, #2f6b2a);
+  color: var(--i); background: var(--p); border: 1px solid var(--l); border-radius: 12px; padding: 18px; font-size: 15px; line-height: 1.45;
+  font-family: var(--font-sans, var(--sans, system-ui, sans-serif)); container-type: inline-size; text-align: left; }
+.dq * { box-sizing: border-box; }
+.dq .row { display: flex; flex-wrap: wrap; gap: 14px 22px; }
+.dq .main { display: grid; gap: 18px; margin-top: 16px; }
+@container (min-width: 600px) { .dq .main { grid-template-columns: 1.15fr 1fr; } }
+.dq fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+.dq legend, .dq .cap { font-size: 13px; color: var(--m); padding: 0; margin: 0 0 5px; }
+.dq .seg { display: inline-flex; border: 1px solid var(--l); border-radius: 8px; overflow: hidden; }
+.dq .seg label { position: relative; cursor: pointer; }
+.dq .seg input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
+.dq .seg span { display: block; padding: 0 13px; line-height: 42px; white-space: nowrap; }
+.dq .seg label + label span { border-left: 1px solid var(--l); }
+.dq .seg input:checked + span { background: var(--i); color: var(--p); }
+.dq .seg input:focus-visible + span { outline: 2px solid var(--a); outline-offset: -3px; }
+.dq input[type=number] { width: 92px; height: 44px; border: 1px solid var(--l); border-radius: 8px; background: transparent; color: inherit; font: inherit; padding: 0 12px; }
+.dq .pic { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; min-height: 230px; padding: 16px;
+  background: var(--s); border: 1px dashed var(--l); border-radius: 10px; text-align: center; }
+.dq .pic.over { border-color: var(--a); }
+.dq .pic.has { border-style: solid; }
+.dq svg { width: 100%; height: 210px; display: block; }
+.dq svg path { fill: var(--i); fill-opacity: .08; fill-rule: evenodd; stroke: var(--i); stroke-width: 1.6; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
+.dq .size { font-size: 13px; color: var(--m); overflow-wrap: anywhere; }
+.dq button, .dq .file { font: inherit; color: inherit; cursor: pointer; border-radius: 8px; border: 1px solid var(--i); background: none; min-height: 44px; padding: 0 16px; display: inline-flex; align-items: center; }
+.dq .file { background: var(--i); color: var(--p); font-weight: 600; position: relative; }
+.dq .file input { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; }
+.dq .file:focus-within { outline: 2px solid var(--a); outline-offset: 2px; }
+.dq .links { margin-top: 12px; align-items: center; gap: 10px; }
+.dq .links button { border-color: var(--l); }
+.dq .big { font-size: 34px; font-weight: 700; letter-spacing: -.02em; line-height: 1.1; margin: 0; font-variant-numeric: tabular-nums; }
+.dq .sub { color: var(--m); margin: 4px 0 14px; }
+.dq table { width: 100%; border-collapse: collapse; margin: 0; font-size: 15px; }
+.dq td { padding: 7px 0; border: 0; border-top: 1px solid var(--l); background: none; }
+.dq td:last-child { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.dq tr:last-child td { font-weight: 600; }
+.dq .stop { color: var(--color-text-danger, var(--a)); font-weight: 600; font-size: 19px; margin: 0 0 6px; }
+.dq ul { margin: 0; padding-left: 18px; } .dq li { margin: 0 0 6px; }
+.dq .warn { margin-top: 14px; font-size: 14px; } .dq .foot { margin: 16px 0 0; font-size: 13px; color: var(--m); }
+.dq [hidden] { display: none; }
+</style>
+<div class="dq" id="dq">
+  <div class="row">
+    <fieldset><legend>Material</legend><div class="seg" data-f="material"></div></fieldset>
+    <fieldset><legend>Sheet</legend><div class="seg" data-f="thickness"></div></fieldset>
+    <label><span class="cap" style="display:block">Quantity</span><input type="number" min="1" max="10000" step="1" value="10" inputmode="numeric" data-f="quantity"></label>
+  </div>
+  <div class="main">
+    <div>
+      <div class="pic"><p class="size" style="margin:0" data-hint>Drop a DXF here</p>
+        <svg hidden role="img" aria-label="The outlines in the drawing" preserveAspectRatio="xMidYMid meet"><path></path></svg><span class="size" data-size></span></div>
+      <div class="row links"><label class="file">Choose a DXF<input type="file" accept=".dxf,image/vnd.dxf,application/dxf"></label>
+        <button type="button" data-sample="bracket">Sample part</button><button type="button" data-sample="bracket-draft">Sample with mistakes</button></div>
+    </div>
+    <div data-out aria-live="polite"><p class="sub" style="margin:0">Choose a drawing to see its price.</p></div>
+  </div>
+  <p class="foot">Demo. The rates are made up, so these are not real prices. <span data-where></span></p>
+</div>
+<script>
+(() => {
+  const RATES = /*RATES*/null/*END*/;
+  const STOPS = new Set(["open", "crossing", "junction"]), MAX_BYTES = 3e6;
+  const cents = (x) => Math.floor(x * 100 + 0.5) / 100;
+  // the same sum as price() in demo/pricing.py
+  function price(width, height, seconds, material, thickness, quantity) {
+    const m = RATES.materials[material], k = quantity * (1 + RATES.markup);
+    const sheet = (width + 2 * RATES.margin_mm) * (height + 2 * RATES.margin_mm);
+    const mat = cents(sheet * thickness * 1e-9 * m.density * m.eur_per_kg * k), cut = cents(seconds / 3600 * RATES.machine_eur_h * k);
+    const total = cents(mat + cut + RATES.setup_eur);
+    return { material: mat, cutting: cut, setup: RATES.setup_eur, total, each: cents(total / quantity) };
+  }
+  if (typeof document === "undefined") { module.exports = { price }; return; }
+
+  /* ---- on a web page: read and price here, with the browser version of dxf-check */
+  const page = {
+    where: "Your file stays in this browser.",
+    async sample(name) { const r = await fetch(`/assets/projects/${name}.dxf`); if (!r.ok) throw new Error("The sample didn't load."); return r.arrayBuffer(); },
+    async quote(job, o) {
+      const C = window.DxfCheck, data = job.sample ? await page.sample(job.sample) : await job.file.arrayBuffer();
+      const rep = C.check(C.readDxf(data), { thickness: o.thickness, material: o.material });
+      if (!rep.contours.length) throw new Error("Nothing to cut found in this drawing.");
+      const [x0, y0, x1, y1] = rep.bbox, w = x1 - x0, h = y1 - y0;
+      const issues = rep.issues.map((i) => ({ text: i.message, stops: STOPS.has(i.kind) }));
+      const ok = rep.parts.length && !issues.some((i) => i.stops);
+      return { name: job.name, width: w, height: h, cut: rep.cutLength, pierces: rep.pierces, seconds: rep.time.total, units: rep.units, issues,
+        path: rep.contours.map((c) => "M" + c.poly.map(([x, y]) => `${(x - x0).toFixed(2)} ${(y1 - y).toFixed(2)}`).join("L") + (c.closed ? "Z" : "")).join(""),
+        price: ok ? price(w, h, rep.time.total, o.material, o.thickness, o.quantity) : null };
+    },
+  };
+
+  /* ---- inside an AI chat (MCP Apps): the file goes to the connector's server, which answers with the price */
+  const chat = (() => {
+    let id = 0, caps = {};
+    const wait = new Map(), post = (m) => window.parent.postMessage({ jsonrpc: "2.0", ...m }, "*");
+    const ask = (method, params) => new Promise((ok, no) => { wait.set(++id, [ok, no]); post({ id, method, params }); });
+    const theme = (c = {}) => {
+      for (const [k, v] of Object.entries(c.styles?.variables || {})) if (v) document.documentElement.style.setProperty(k, v);
+      if (c.theme) document.documentElement.style.colorScheme = c.theme;
+    };
+    window.addEventListener("message", (e) => {
+      const m = e.data;
+      if (e.source !== window.parent || !m || m.jsonrpc !== "2.0") return;
+      if (m.method === undefined && wait.has(m.id)) { const [ok, no] = wait.get(m.id); wait.delete(m.id); m.error ? no(new Error(m.error.message)) : ok(m.result); }
+      else if (m.method === "ui/notifications/host-context-changed") theme(m.params);
+      else if (m.method === "ui/notifications/tool-input") set(m.params?.arguments || {});
+      else if (m.method && m.id !== undefined) post({ id: m.id, result: {} });
+    });
+    return {
+      where: "The file goes to the demo's server, which prices it and keeps nothing.",
+      async start() {
+        const r = await ask("ui/initialize", { appInfo: { name: "dxf-price", version: "0.1.0" }, appCapabilities: {}, protocolVersion: "2026-01-26" });
+        caps = r.hostCapabilities || {}; theme(r.hostContext);
+        post({ method: "ui/notifications/initialized", params: {} });
+        const size = () => post({ method: "ui/notifications/size-changed", params: { height: Math.ceil(document.documentElement.getBoundingClientRect().height) } });
+        new ResizeObserver(size).observe(document.documentElement); size();
+      },
+      async quote(job, o) {
+        const args = { name: job.name, ...o };
+        if (job.sample) args.sample = job.sample; else args.dxf = await job.file.text();
+        const r = await ask("tools/call", { name: "price_dxf", arguments: args });
+        if (r.isError) throw new Error(r.content?.[0]?.text || "The server couldn't price this file.");
+        const q = r.structuredContent;
+        if (caps.updateModelContext) ask("ui/update-model-context", { content: [{ type: "text", text: r.content[0].text }] }).catch(() => {});
+        return q;
+      },
+    };
+  })();
+
+  const host = window.DQ_CHAT ? chat : page, box = document.getElementById("dq"), $ = (s) => box.querySelector(s);
+  const eur = (x) => "€" + x.toLocaleString("en-GB", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const el = (t, text, cls) => { const n = document.createElement(t); if (text !== undefined) n.textContent = text; if (cls) n.className = cls; return n; };
+  const opt = { material: "mild-steel", thickness: 3, quantity: 10 };
+  let job = null, turn = 0;
+
+  for (const [f, list] of [["material", Object.entries(RATES.materials).map(([k, m]) => [k, m.name])], ["thickness", RATES.thicknesses.map((t) => [t, `${t} mm`])]]) {
+    for (const [v, name] of list) {
+      const l = el("label"), i = el("input"); i.type = "radio"; i.name = "dq-" + f; i.value = v; i.checked = v === opt[f];
+      i.addEventListener("change", () => { opt[f] = v; run(); }); l.append(i, el("span", name)); $(`[data-f=${f}]`).append(l);
+    }
+  }
+  const qty = $("[data-f=quantity]");
+  qty.addEventListener("input", () => { const q = Math.round(+qty.value); if (q >= 1 && q <= 10000) { opt.quantity = q; run(); } });
+  function set(a) {
+    for (const f of ["material", "thickness"]) { const i = box.querySelector(`input[name=dq-${f}][value="${CSS.escape(String(a[f] ?? ""))}"]`); if (i) { i.checked = true; opt[f] = a[f]; } }
+    if (a.quantity >= 1) { opt.quantity = Math.round(a.quantity); qty.value = opt.quantity; }
+    if (job) run();
+  }
+
+  const pick = (file) => { if (file) { job = { file, name: file.name }; run(); } };
+  $("input[type=file]").addEventListener("change", (e) => { pick(e.target.files[0]); e.target.value = ""; });
+  const pic = $(".pic");
+  pic.addEventListener("dragover", (e) => { e.preventDefault(); pic.classList.add("over"); });
+  pic.addEventListener("dragleave", () => pic.classList.remove("over"));
+  pic.addEventListener("drop", (e) => { e.preventDefault(); pic.classList.remove("over"); pick(e.dataTransfer.files[0]); });
+  const sample = (s) => { job = { sample: s, name: s + ".dxf" }; run(); };
+  box.querySelectorAll("[data-sample]").forEach((b) => b.addEventListener("click", () => sample(b.dataset.sample)));
+  $("[data-where]").textContent = host.where;
+
+  async function run() {
+    if (!job) return;
+    const mine = ++turn, o = { ...opt }, out = $("[data-out]");
+    try {
+      if (job.file && !/\.dxf$/i.test(job.name)) throw new Error(`${job.name} is not a .dxf file.`);
+      if (job.file && job.file.size > MAX_BYTES) throw new Error("This demo takes files up to 3 MB.");
+      const q = await host.quote(job, o);
+      if (mine === turn) show(q, o);
+    } catch (e) {
+      if (mine !== turn) return;
+      out.replaceChildren(el("p", "No price", "stop"), el("p", e.message, "sub"));
+      picture(null);
+    }
+  }
+  function picture(q) {
+    $("svg").toggleAttribute("hidden", !q); $("[data-hint]").hidden = !!q; pic.classList.toggle("has", !!q);
+    $("[data-size]").textContent = q ? `${q.name}: ${q.width.toFixed(1)} × ${q.height.toFixed(1)} mm, ${(q.cut / 1000).toFixed(2)} m of cutting` : "";
+    if (q) { const p = Math.max(q.width, q.height) * .03; $("svg").setAttribute("viewBox", `${-p} ${-p} ${q.width + 2 * p} ${q.height + 2 * p}`); $("svg path").setAttribute("d", q.path); }
+  }
+  function show(q, o) {
+    picture(q);
+    const out = $("[data-out]"), list = (items) => { const u = el("ul"); for (const i of items) u.append(el("li", i.text)); return u; };
+    out.replaceChildren();
+    if (q.price) {
+      const p = q.price, n = o.quantity, t = el("table");
+      out.append(el("p", eur(p.total), "big"), el("p", n === 1 ? "for one part" : `for ${n.toLocaleString("en-GB")} parts, ${eur(p.each)} each`, "sub"));
+      for (const [k, v] of [["Material", p.material], ["Cutting, " + (q.seconds < 90 ? `${q.seconds.toFixed(0)} s` : `${(q.seconds / 60).toFixed(1)} min`) + " a part", p.cutting], ["Setup", p.setup], ["Total", p.total]]) {
+        const r = el("tr"); r.append(el("td", k), el("td", eur(v))); t.append(r);
+      }
+      out.append(t);
+      if (q.issues.length) { const w = el("div", undefined, "warn"); w.append(el("strong", "Check before cutting"), list(q.issues)); out.append(w); }
+    } else {
+      out.append(el("p", "No price yet", "stop"), el("p", "The drawing can't be cut as it is:", "sub"), list([...q.issues].sort((a, b) => b.stops - a.stops)));
+    }
+  }
+
+  if (host === chat) chat.start().catch(() => {}); else sample("bracket");
+})();
+</script>

@@ -1,0 +1,13 @@
+# The demo connector on Render's free plan: https://render.com/deploy?repo=https://github.com/tunassahin/dxf-check
+# Free services sleep after 15 idle minutes, and the first request then takes about a minute.
+services:
+  - type: web
+    name: dxf-price-demo
+    runtime: python
+    plan: free
+    buildCommand: pip install ".[mcp]" uvicorn
+    startCommand: python -m demo.server
+    autoDeployTrigger: "off"
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12"
