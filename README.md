@@ -122,7 +122,7 @@ If it doesn't start, write the full path of `uvx` (`which uvx`) as the command. 
 
 `demo/` is a small connector for a laser-cutting shop. The assistant opens a window in the chat, the user chooses a DXF there, and the server checks it and answers with a price. The rates are made up. The same window runs in the browser at [tunasahin.com/demo/dxf-price](https://tunasahin.com/demo/dxf-price/).
 
-The window is needed because Claude doesn't pass a file attached to the chat on to a connector added by its address ([Anthropic's help page](https://support.claude.com/en/articles/18534325-send-files-to-connected-apps-and-save-files-from-them), read on 25 December 2026). It follows the MCP Apps extension and was tested with that project's own host library, not yet inside Claude.
+The window is needed because Claude doesn't pass a file attached to the chat on to a connector added by its address ([Anthropic's help page](https://support.claude.com/en/articles/18534325-send-files-to-connected-apps-and-save-files-from-them), read on 25 December 2026). It follows the MCP Apps extension and was tested with that project's own host library. On 25 December 2026 it also ran inside Claude from Render's free plan: the window opened in the chat and priced the sample part.
 
 ```bash
 pip install -e ".[mcp]" uvicorn
