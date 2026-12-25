@@ -4,11 +4,18 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "dxfcheck"
-version = "1.2.0"
+version = "1.3.0"
 description = "Check a 2D DXF before it goes to the laser or the CNC router"
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "MIT" }
+
+[project.optional-dependencies]
+mcp = ["mcp>=2"]
+
+[project.scripts]
+dxfcheck = "dxfcheck.__main__:main"
+dxfcheck-mcp = "dxfcheck.mcp_server:main"
 
 [tool.setuptools]
 packages = ["dxfcheck"]

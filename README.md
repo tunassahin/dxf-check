@@ -61,6 +61,8 @@ The material presets are example speeds for a 1.5 kW fibre laser, taken from the
 - 40 blocks inserted with random turns, mirrors and scales, half of them stretched, give the same contours as ezdxf's own explode; so does a 3 × 2 array of nested blocks. A block that contains itself is reported, and one that expands without end is refused.
 - Holes are always cut before their outline, the travel and time add up by hand, and the feed table is never faster for thicker sheet.
 
+- The Claude tool is called through a real client, in memory and as a separate process: it gives the same report as the library, passes the limits on, refuses a missing thickness and explains why a file can't be read.
+
 The drawings in the tests are written with [ezdxf](https://ezdxf.mozman.at/), an independent DXF library, so the reader is checked against files it didn't write itself.
 
 ## Usage
@@ -69,7 +71,7 @@ The drawings in the tests are written with [ezdxf](https://ezdxf.mozman.at/), an
 python -m dxfcheck part.dxf --thickness 3 --material stainless
 python -m dxfcheck part.dxf -t 2 --feed 5000 --pierce 0.3 --json
 pip install -r requirements-dev.txt     # only for the tests, the examples and the figure
-pytest                                   # 55 tests, ~8 s
+pytest                                   # 63 tests, ~15 s
 python example.py
 ```
 
@@ -84,6 +86,31 @@ print(rep.cut_length, rep.parts, rep.time["total"])
 ```
 
 The command exits with 0 when the drawing is clean, 1 when it found issues and 2 when it couldn't read the file, so it can sit in a script before files go to the machine.
+
+## Use it from Claude
+
+A language model that is shown a DXF guesses whether it will cut. `dxfcheck-mcp` lets it ask this library. It is a [Model Context Protocol](https://modelcontextprotocol.io) server with one tool, `check_dxf`. It runs on your computer, reads only the file it is given and sends nothing anywhere itself; the report goes back to the assistant that asked.
+
+In Claude Code, with [uv](https://docs.astral.sh/uv/) installed:
+
+```bash
+claude mcp add dxf-check -- uvx --from "dxfcheck[mcp] @ git+https://github.com/tunassahin/dxf-check" dxfcheck-mcp
+```
+
+In Claude Desktop, open Settings → Developer → Edit Config and add:
+
+```json
+{
+  "mcpServers": {
+    "dxf-check": {
+      "command": "uvx",
+      "args": ["--from", "dxfcheck[mcp] @ git+https://github.com/tunassahin/dxf-check", "dxfcheck-mcp"]
+    }
+  }
+}
+```
+
+If it doesn't start, write the full path of `uvx` (`which uvx`) as the command. Then ask, for example, "Will ~/Desktop/bracket.dxf cut from 3 mm steel?" The tool has no default thickness, so the assistant has to ask you for it.
 
 ## Limitations and roadmap
 
