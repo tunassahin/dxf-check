@@ -60,7 +60,6 @@ The material presets are example speeds for a 1.5 kW fibre laser, taken from the
 - 60 random splines (degree 2 to 5, rational, uneven and double knots) stay within 0.001 mm of ezdxf's own evaluation of the curve at 301 points each; ellipses match πab and their numerically integrated perimeter; fitted arcs meet without a kink.
 - 40 blocks inserted with random turns, mirrors and scales, half of them stretched, give the same contours as ezdxf's own explode; so does a 3 × 2 array of nested blocks. A block that contains itself is reported, and one that expands without end is refused.
 - Holes are always cut before their outline, the travel and time add up by hand, and the feed table is never faster for thicker sheet.
-
 - The Claude tool is called through a real client, in memory and as a separate process: it gives the same report as the library, passes the limits on, refuses a missing thickness and explains why a file can't be read.
 
 The drawings in the tests are written with [ezdxf](https://ezdxf.mozman.at/), an independent DXF library, so the reader is checked against files it didn't write itself.
