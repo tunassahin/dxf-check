@@ -156,6 +156,7 @@ python -m demo.server          # http://127.0.0.1:8000/mcp
 - A spline saved with fit points only is reported, not cut: the curve between the points is up to the CAD program. So are splines and blocks that leave the XY plane, and external references.
 - Two different curves that run on top of each other are only found when they are copies.
 - The time leaves out acceleration in corners, so small parts with many short segments take longer than the estimate.
+- A dimension is compared with the two points it holds. If a hole moves and the dimension stays behind, the number still looks right.
 - A length that has no dimension at all isn't reported: leaving out the one that follows from the others is normal practice.
 - Next: kerf compensation for parts that must fit together.
 
