@@ -3,6 +3,7 @@
 <!-- mcp-name: io.github.tunassahin/dxf-check -->
 
 ![tests](https://github.com/tunassahin/dxf-check/actions/workflows/tests.yml/badge.svg)
+[![dxf-check on Glama](https://glama.ai/mcp/servers/tunassahin/dxf-check/badges/score.svg)](https://glama.ai/mcp/servers/tunassahin/dxf-check)
 
 Will this DXF cut? It reads a 2D DXF and looks for the things that go wrong on a laser or a CNC: outlines that aren't closed, lines drawn twice, holes too small for the sheet and webs too narrow. It also estimates how long the cut takes. There are no dependencies; the DXF reader is written from the format reference.
 
@@ -77,7 +78,7 @@ The drawings in the tests are written with [ezdxf](https://ezdxf.mozman.at/), an
 dxfcheck part.dxf --thickness 3 --material stainless
 dxfcheck part.dxf -t 2 --feed 5000 --pierce 0.3 --json
 pip install -r requirements-dev.txt     # only for the tests, the examples and the figure
-pytest                                   # 64 tests, ~15 s
+pytest                                   # 71 tests, ~20 s
 python example.py
 ```
 
@@ -117,6 +118,8 @@ In Claude Desktop, open Settings → Developer → Edit Config and add:
 ```
 
 If it doesn't start, write the full path of `uvx` (`which uvx`) as the command. Then ask, for example, "Will ~/Desktop/bracket.dxf cut from 3 mm steel?" The tool has no default thickness, so the assistant has to ask you for it.
+
+The server is also listed on [Glama](https://glama.ai/mcp/servers/tunassahin/dxf-check), a directory of MCP servers, where you can look at it before installing.
 
 ## Demo: a price inside the chat
 
