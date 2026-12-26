@@ -3,6 +3,7 @@
 <!-- mcp-name: io.github.tunassahin/dxf-check -->
 
 ![tests](https://github.com/tunassahin/dxf-check/actions/workflows/tests.yml/badge.svg)
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25667456.svg)](https://doi.org/10.5281/zenodo.25667456)
 [![dxf-check on Glama](https://glama.ai/mcp/servers/tunassahin/dxf-check/badges/score.svg)](https://glama.ai/mcp/servers/tunassahin/dxf-check)
 
 Will this DXF cut? It reads a 2D DXF and looks for the things that go wrong on a laser or a CNC: outlines that aren't closed, lines drawn twice, holes too small for the sheet, webs too narrow and numbers that don't match the drawing. It also estimates how long the cut takes. There are no dependencies; the DXF reader is written from the format reference.

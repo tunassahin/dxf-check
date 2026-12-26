@@ -9,6 +9,7 @@ authors:
     orcid: "https://orcid.org/0009-0003-3200-3329"
     website: "https://tunasahin.com"
 version: 1.5.0
+doi: 10.5281/zenodo.25667456
 license: MIT
 repository-code: "https://github.com/tunassahin/dxf-check"
 url: "https://tunasahin.com/projects/dxf-check/"
