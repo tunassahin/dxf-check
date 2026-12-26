@@ -1,0 +1,20 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below."
+title: "dxf-check: find the mistakes in a DXF before it is cut"
+abstract: "Reads a DXF file and reports what goes wrong on a laser or a router: open outlines, lines drawn twice, holes too small for the sheet, narrow webs, and written dimensions that don't match the drawn length. It also gives the cut length and an estimated time."
+type: software
+authors:
+  - given-names: Tuna
+    family-names: Şahin
+    orcid: "https://orcid.org/0009-0003-3200-3329"
+    website: "https://tunasahin.com"
+version: 1.5.0
+license: MIT
+repository-code: "https://github.com/tunassahin/dxf-check"
+url: "https://tunasahin.com/projects/dxf-check/"
+keywords:
+  - DXF
+  - CAD
+  - laser cutting
+  - CNC
+  - manufacturing
