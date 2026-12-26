@@ -6,6 +6,8 @@ import math
 from dataclasses import dataclass
 
 TAU = 2 * math.pi
+MAX_COORD = 1e8                                    # mm: a drawing that reaches 100 km is damaged
+FAR = "Damaged file: some of the coordinates are more than 100 km away."
 
 
 @dataclass

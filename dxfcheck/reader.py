@@ -12,7 +12,7 @@ import math
 from dataclasses import dataclass, field
 
 from .curves import conic, similarity, spline
-from .edges import TAU, Edge, arc, bulge_edge, line
+from .edges import FAR, MAX_COORD, TAU, Edge, arc, bulge_edge, line
 
 # $INSUNITS codes that turn up in cutting files, with the factor to millimetres
 UNITS = {1: ("inch", 25.4), 2: ("foot", 304.8), 4: ("mm", 1.0), 5: ("cm", 10.0), 6: ("m", 1000.0)}
@@ -66,7 +66,7 @@ def _entities(text: str):
             if code == 9:
                 var = val
             elif var == "$INSUNITS" and code == 70:
-                insunits = int(val)
+                insunits = int(_num(val))
         elif cur is not None:
             cur[1].append((code, val))
     blocks, block = {}, None
@@ -81,10 +81,21 @@ def _entities(text: str):
     return found["ENTITIES"], blocks, insunits
 
 
+def _num(val: str) -> float:
+    """A number from the file. Python's float() also takes "nan" and "inf", which no drawing contains."""
+    try:
+        x = float(val)
+    except ValueError:
+        x = math.nan
+    if not math.isfinite(x):
+        raise ValueError(f"Damaged file: {val[:20]!r} where a number should be.")
+    return x
+
+
 def _get(tags, code, default=0.0):
     for c, v in tags:
         if c == code:
-            return float(v)
+            return _num(v)
     return default
 
 
@@ -185,18 +196,18 @@ class _Reader:
                 sw_deg = (d1 - d0) % 360.0
                 if sw_deg == 0:
                     sw_deg = 360.0
-                a0, sw = math.radians(d0), math.radians(sw_deg)
+                a0, sw = math.radians(d0 % 360.0), math.radians(sw_deg)
             r = _get(tags, 40)
             self.add_curve(conic(_compose(m, (r, 0.0, 0.0, r, _get(tags, 10), _get(tags, 20))), a0, sw, kind))
         elif kind == "LWPOLYLINE":
             pts = []
             for c, v in tags:
                 if c == 10:
-                    pts.append([float(v), 0.0, 0.0])
+                    pts.append([_num(v), 0.0, 0.0])
                 elif c == 20 and pts:
-                    pts[-1][1] = float(v)
+                    pts[-1][1] = _num(v)
                 elif c == 42 and pts:
-                    pts[-1][2] = float(v)
+                    pts[-1][2] = _num(v)
             self.polyline(pts, bool(int(_get(tags, 70)) & 1), m, kind)
         else:
             pts = [(x, y, b) for x, y, b, f in verts if not f & 16]          # drop spline frame points
@@ -222,22 +233,22 @@ class _Reader:
         if sw < 1e-5:                              # 0 to 2 pi, give or take the digits in the file
             sw = TAU
         k = -ratio if below else ratio             # minor axis = extrusion x major axis x ratio
-        self.add_curve(conic(_compose(m, (ux, uy, -uy * k, ux * k, _get(tags, 10), _get(tags, 20))), t0, sw, "ELLIPSE"))
+        self.add_curve(conic(_compose(m, (ux, uy, -uy * k, ux * k, _get(tags, 10), _get(tags, 20))), t0 % TAU, sw, "ELLIPSE"))
 
     def spline(self, tags, m):
         pts, zs = [], []
         for c, v in tags:
             if c == 10:
-                pts.append([float(v), 0.0])
+                pts.append([_num(v), 0.0])
             elif c == 20 and pts:
-                pts[-1][1] = float(v)
+                pts[-1][1] = _num(v)
             elif c == 30:
-                zs.append(float(v))
+                zs.append(_num(v))
         if not pts:                                # only fit points: the curve between them is up to the CAD program
             return self.skip("SPLINE without control points")
         if zs and max(zs) - min(zs) > 1e-6:
             return self.skip("not in the XY plane")
-        knots, weights = [float(v) for c, v in tags if c == 40], [float(v) for c, v in tags if c == 41]
+        knots, weights = [_num(v) for c, v in tags if c == 40], [_num(v) for c, v in tags if c == 41]
         edges = spline([_apply(m, x, y) for x, y in pts], int(_get(tags, 71)), knots, weights)
         if edges is None:
             return self.skip("damaged SPLINE")
@@ -286,4 +297,7 @@ def read_dxf(data: bytes | str) -> Drawing:
                      if insunits in (None, 0) else f"Unusual units code $INSUNITS = {insunits}; millimetres assumed.")
     r = _Reader(blocks)
     r.walk(ents, (scale, 0.0, 0.0, scale, 0.0, 0.0))
+    # an arc between two near points can still go a long way round, so its length counts too
+    if any(not abs(v) <= MAX_COORD for e in r.edges for v in (e.x0, e.y0, e.x1, e.y1, e.length / 10)):
+        raise ValueError(FAR)
     return Drawing(r.edges, units, scale, r.counts, r.skipped, notes)

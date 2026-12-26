@@ -12,7 +12,7 @@ from __future__ import annotations
 import math
 from bisect import bisect_left, bisect_right
 
-from .edges import TAU, Edge, arc, bulge_edge, line
+from .edges import FAR, MAX_COORD, TAU, Edge, arc, bulge_edge, line
 
 FIT_TOL = 0.001           # mm, largest distance between a curve and its arcs
 SHORTEST = 0.011          # mm; shorter pieces are merged, just above the 0.01 mm that joins edge ends
@@ -157,6 +157,9 @@ def _biarc(piece, source) -> list[Edge] | None:
 
 
 def fit(pieces, source) -> list[Edge]:
+    # Far from zero, a double can't hold 0.001 mm any more: the pieces would be halved until the memory is full.
+    if any(not (abs(x) <= MAX_COORD * w and abs(y) <= MAX_COORD * w) for piece in pieces for x, y, w in piece):
+        raise ValueError(FAR)
     out = []
     todo = [(piece, 0) for piece in reversed(pieces)]
     while todo:

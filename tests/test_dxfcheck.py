@@ -392,3 +392,58 @@ def test_impossible_settings_are_rejected():
     for kw in ({"feed": -5}, {"thickness": 0, "feed": 1000}, {"rapid": 0}, {"pierce": -1}):
         with pytest.raises(ValueError):
             run(data, **kw)
+
+
+# ---------------------------------------------------------------- damaged files
+
+def raw(*entity):
+    """A minimal DXF in mm around one entity, given as (code, value) pairs."""
+    tags = [(0, "SECTION"), (2, "HEADER"), (9, "$INSUNITS"), (70, 4), (0, "ENDSEC"), (0, "SECTION"), (2, "ENTITIES"),
+            *entity, (0, "ENDSEC"), (0, "EOF")]
+    return "\n".join(f"{c}\n{v}" for c, v in tags) + "\n"
+
+
+@pytest.mark.parametrize("bad", ["nan", "inf", "-inf", "1,5", "", "SPLINE"])
+def test_a_value_that_is_no_number_is_refused(bad):
+    with pytest.raises(ValueError, match="Damaged file"):
+        read_dxf(raw((0, "LINE"), (10, 0), (20, 0), (11, bad), (21, 0)))
+
+
+@pytest.mark.parametrize("entity", [
+    [(0, "LINE"), (10, 0), (20, 0), (11, 1e300), (21, 0)],
+    # one large number in a curve used to fill the memory: the pieces were halved for ever
+    [(0, "ELLIPSE"), (10, 0), (20, 0), (11, 7e12), (21, 0), (40, 0.5)],
+    # the ends are 10 mm apart, but the arc between them goes round a circle of 10^12 mm
+    [(0, "LWPOLYLINE"), (70, 0), (10, 0), (20, 0), (42, 1e12), (10, 10), (20, 0)],
+])
+def test_a_drawing_as_big_as_a_country_is_refused(entity):
+    with pytest.raises(ValueError, match="100 km"):
+        read_dxf(raw(*entity))
+
+
+def test_an_arc_with_a_huge_start_angle_ends():
+    run(raw((0, "ARC"), (10, 0), (20, 0), (40, 5), (50, 1e17), (51, 90)))      # used to loop for ever
+
+
+def test_an_arc_that_is_nearly_a_line():
+    run(raw((0, "LWPOLYLINE"), (70, 0), (10, 0), (20, 0), (42, 1e-14), (10, 10), (20, 0)))
+
+
+def test_damaged_files_are_read_or_refused(tmp_path):
+    """1000 damaged copies of the examples: a report or a ValueError, never another error."""
+    from pathlib import Path
+    samples = [p.read_text().splitlines() for p in sorted((Path(__file__).parents[1] / "examples").glob("*.dxf"))]
+    rng, bad = random.Random(1), ["nan", "inf", "1e308", "-1e15", "1e17", "1e-320", "0", "-1", "", "x", "SPLINE", "INSERT"]
+    seen = {"read": 0, "refused": 0}
+    for _ in range(1000):
+        s = list(rng.choice(samples))
+        for _ in range(rng.choice([1, 1, 2, 5, 20])):
+            s[2 * rng.randrange(len(s) // 2) + 1] = rng.choice(bad)
+        try:
+            rep = run("\n".join(s))
+        except ValueError:
+            seen["refused"] += 1
+        else:
+            assert math.isfinite(rep.cut_length)
+            seen["read"] += 1
+    assert min(seen.values()) > 100

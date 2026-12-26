@@ -114,7 +114,7 @@ def area_term(e: Edge, rev: bool) -> float:
 def arc_steps(r: float, sweep: float) -> int:
     c = 1 - CHORD_TOL / r if r > 0 else -1
     dth = 2 * math.acos(max(-1.0, min(1.0, c)))
-    return max(1, math.ceil(abs(sweep) / dth - 1e-9))
+    return max(1, math.ceil(abs(sweep) / dth - 1e-9)) if dth > 0 else 1      # so flat that it is a line
 
 
 def points(e: Edge, rev: bool) -> list:
