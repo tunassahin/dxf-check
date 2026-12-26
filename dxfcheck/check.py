@@ -23,6 +23,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, field
 
+from .dimensions import compare, in_other_units, short
 from .reader import TAU, Drawing, Edge
 
 CHORD_TOL = 0.01          # mm, polygon approximation of arcs
@@ -358,6 +359,30 @@ def feed_for(material: str, thickness: float) -> float:
     raise AssertionError
 
 
+def compare_dimensions(dwg: Drawing, issues: list) -> str:
+    """Adds an issue for every dimension whose number isn't the length that is drawn. Returns the note for the report."""
+    unread, scaled = 0, {}
+    for d in dwg.dimensions:
+        got = compare(d, dwg.units)
+        if got == "unread":
+            unread += 1
+        elif got == "blank":
+            issues.append(Issue("dimension-blank", f"A dimension {_at(d.x, d.y)} shows no number; {short(d.length, 2)} {dwg.units} is drawn there. "
+                                "Whoever reads the drawing has to work it out or guess.", d.x, d.y))
+        elif got != "same":
+            issues.append(Issue("dimension-text", f"A dimension {_at(d.x, d.y)} says {got[0]}, but {got[1]} {dwg.units} is drawn there: "
+                                "the machine follows the drawing, not the number.", d.x, d.y))
+        elif (d.text == "" or "<>" in d.text) and abs(d.factor - 1) > 1e-6 and not in_other_units(d.factor, dwg.scale):
+            scaled.setdefault(d.factor, []).append(d)
+    for factor, ds in scaled.items():
+        n = len(ds)
+        issues.append(Issue("dimension-scale", f"{n} dimension{'s show' if n > 1 else ' shows'} {short(factor, 6)} x the length that is drawn: "
+                            "the drawing isn't at full size and would be cut as drawn, unless this is an enlarged detail.", ds[0].x, ds[0].y))
+    n = len(dwg.dimensions)
+    return (f"{n} dimension{'s' if n > 1 else ''} compared with the drawing" if not unread else
+            f"{n} dimension{'s' if n > 1 else ''} found, {n - unread} compared with the drawing, {unread} with a text that isn't a plain number") + "; none of them is cut."
+
+
 # ---------------------------------------------------------------- the check
 
 def check(dwg: Drawing, s: Settings | None = None) -> Report:
@@ -375,6 +400,10 @@ def check(dwg: Drawing, s: Settings | None = None) -> Report:
     for reason, n in dwg.skipped.items():
         issues.append(Issue("unsupported", f"{n} {reason} {'entity' if n == 1 else 'entities'} ignored: "
                             "the check only follows lines, arcs, circles, polylines, ellipses and splines.", math.nan, math.nan))
+
+    notes = list(dwg.notes)
+    if dwg.dimensions:
+        notes.append(compare_dimensions(dwg, issues))
 
     nodes = Nodes(tol)
     ends, active = [], []
@@ -607,8 +636,8 @@ def check(dwg: Drawing, s: Settings | None = None) -> Report:
     cut = sum(c.length for c in contours)
     time = {"cutting": cut / feed * 60, "piercing": len(contours) * s.pierce, "travel": travel / s.rapid * 60}
     time["total"] = time["cutting"] + time["piercing"] + time["travel"]
-    order_rank = {"unsupported": 0, "open": 1, "crossing": 2, "duplicate": 3, "overlap": 4, "junction": 5,
-                  "small-hole": 6, "narrow-web": 7, "zero-length": 8}
-    issues.sort(key=lambda i: order_rank.get(i.kind, 9))
-    return Report(dwg.units, dict(dwg.entities), dict(dwg.skipped), list(dwg.notes), bbox, cut, contours, parts,
+    order_rank = {"unsupported": 0, "dimension-scale": 1, "dimension-text": 2, "dimension-blank": 3, "open": 4, "crossing": 5,
+                  "duplicate": 6, "overlap": 7, "junction": 8, "small-hole": 9, "narrow-web": 10, "zero-length": 11}
+    issues.sort(key=lambda i: order_rank[i.kind])
+    return Report(dwg.units, dict(dwg.entities), dict(dwg.skipped), notes, bbox, cut, contours, parts,
                   issues, order, travel, feed, time)

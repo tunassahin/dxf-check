@@ -62,7 +62,7 @@
 <script>
 (() => {
   const RATES = /*RATES*/null/*END*/;
-  const STOPS = new Set(["open", "crossing", "junction"]), MAX_BYTES = 3e6;
+  const STOPS = new Set(["open", "crossing", "junction", "dimension-scale", "dimension-text"]), MAX_BYTES = 3e6;
   const cents = (x) => Math.floor(x * 100 + 0.5) / 100;
   // the same sum as price() in demo/pricing.py
   function price(width, height, seconds, material, thickness, quantity) {

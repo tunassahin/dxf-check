@@ -45,7 +45,7 @@ def check_dxf(
     web_factor: Annotated[float, Field(gt=0, description="Narrowest web, as a multiple of the thickness")] = 1.0,
 ) -> str:
     """Will this DXF cut? Finds open outlines, lines drawn twice, outlines that cross, holes too small and webs too
-    narrow for the sheet, each with its position in mm. Also gives the size, area, cut length and estimated time."""
+    narrow for the sheet, and dimensions whose number isn't the length that is drawn, each with its position in mm. Also gives the size, area, cut length and estimated time."""
     p = Path(path).expanduser()
     if p.suffix.lower() != ".dxf":
         raise ToolError(f"{p.name} is not a .dxf file.")

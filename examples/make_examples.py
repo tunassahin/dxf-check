@@ -1,6 +1,6 @@
 """Write the example drawings with ezdxf: a mounting bracket, the same bracket as a first draft
-with the kind of mistakes that reach a laser shop, and a cover plate made of a closed spline, an
-ellipse and blocks.
+with the kind of mistakes that reach a laser shop, a cover plate made of a closed spline, an ellipse
+and blocks, and a plate whose dimensions don't all say what is drawn.
 
     pip install ezdxf && python examples/make_examples.py
 """
@@ -60,8 +60,29 @@ def cover():
     return doc
 
 
+
+def numbers():
+    """Clean outlines, but one number was typed over (60 is drawn, 50 is written) and one was left out."""
+    doc = ezdxf.new("R2010")
+    doc.header["$INSUNITS"] = 4
+    m, steps, x = doc.modelspace(), [40, 45, 60, 35, 70, 40], 0
+    look = {"dimstyle": "Standard", "override": {"dimtxt": 6, "dimasz": 5, "dimexe": 2, "dimexo": 2, "dimdec": 0}}
+    w = sum(steps)
+    m.add_lwpolyline([(0, 0), (w, 0), (w, 70), (0, 70)], close=True)
+    for k, s in enumerate(steps):
+        m.add_linear_dim(base=(0, -14), p1=(x, 0), p2=(x + s, 0), text={2: "50", 4: " "}.get(k, "<>"), **look).render()
+        x += s
+        if k < 5:
+            m.add_circle((x, 35), 5)
+    m.add_linear_dim(base=(0, -30), p1=(0, 0), p2=(w, 0), **look).render()
+    m.add_linear_dim(base=(-14, 0), p1=(0, 0), p2=(0, 70), angle=90, **look).render()
+    m.add_diameter_dim(center=(x - steps[-1], 35), radius=5, angle=60, text="5x %%c10", **look).render()
+    return doc
+
+
 if __name__ == "__main__":
     bracket(False).saveas(HERE / "bracket.dxf")
     bracket(True).saveas(HERE / "bracket-draft.dxf")
     cover().saveas(HERE / "cover.dxf")
-    print("wrote bracket.dxf, bracket-draft.dxf and cover.dxf in", HERE)
+    numbers().saveas(HERE / "numbers.dxf")
+    print("wrote bracket.dxf, bracket-draft.dxf, cover.dxf and numbers.dxf in", HERE)

@@ -2,8 +2,8 @@
 
 Only what a laser or CNC router follows is kept: LINE, ARC, CIRCLE, LWPOLYLINE, the older 2D
 POLYLINE, ELLIPSE and SPLINE, from model space, directly or through block INSERTs. Everything is
-converted to lines and arcs in millimetres. Entities that can't be followed (TEXT, HATCH,
-DIMENSION ...) are counted and reported, not guessed.
+converted to lines and arcs in millimetres. A DIMENSION is read for its number (dimensions.py) and
+never cut. Entities that can't be followed (TEXT, HATCH ...) are counted and reported, not guessed.
 """
 
 from __future__ import annotations
@@ -12,6 +12,7 @@ import math
 from dataclasses import dataclass, field
 
 from .curves import conic, similarity, spline
+from .dimensions import KINDS, Dimension
 from .edges import FAR, MAX_COORD, TAU, Edge, arc, bulge_edge, line
 
 # $INSUNITS codes that turn up in cutting files, with the factor to millimetres
@@ -28,6 +29,7 @@ class Drawing:
     entities: dict = field(default_factory=dict)  # supported entity type -> count
     skipped: dict = field(default_factory=dict)   # reason -> count
     notes: list = field(default_factory=list)
+    dimensions: list = field(default_factory=list)
 
 
 def _pairs(text: str):
@@ -35,15 +37,16 @@ def _pairs(text: str):
     for i in range(0, len(lines) - 1, 2):
         code = lines[i].strip()
         try:
-            yield int(code), lines[i + 1].strip()
+            code = int(code)
         except ValueError:
             raise ValueError(f"Not an ASCII DXF file (line {i + 1}: group code {code[:20]!r}).") from None
+        yield code, lines[i + 1] if code == 1 else lines[i + 1].strip()      # a dimension of one space shows no number
 
 
 def _entities(text: str):
-    """The entities in model/paper space as (type, tags), the blocks by name, and $INSUNITS."""
+    """The entities in model/paper space as (type, tags), the blocks by name, $INSUNITS and DIMLFAC by dimension style."""
     section, want_name, var, insunits = None, False, None, None
-    found, cur = {"ENTITIES": [], "BLOCKS": []}, None
+    found, cur = {"ENTITIES": [], "BLOCKS": [], "TABLES": []}, None
     for code, val in _pairs(text):
         if want_name:
             want_name = False
@@ -78,7 +81,8 @@ def _entities(text: str):
             block = None
         elif block is not None:
             block[1].append((kind, tags))
-    return found["ENTITIES"], blocks, insunits
+    styles = {_text(tags, 2).upper(): _get(tags, 144, 1.0) for kind, tags in found["TABLES"] if kind == "DIMSTYLE"}
+    return found["ENTITIES"], blocks, insunits, styles
 
 
 def _num(val: str) -> float:
@@ -106,6 +110,26 @@ def _text(tags, code) -> str:
     return ""
 
 
+def _override(tags, var):
+    """A setting that this one dimension has instead of its style's, or None. The extended data holds
+    them as number, value, number, value between braces, under ACAD and DSTYLE."""
+    app, reading, name = "", False, None
+    for c, v in tags:
+        if c == 1001:
+            app, reading = v.upper(), False
+        elif app == "ACAD" and c == 1000 and v.upper() == "DSTYLE":
+            reading, name = True, None
+        elif reading and c == 1002:
+            reading, name = v == "{", None
+        elif reading and name is None:
+            name = v
+        elif reading:
+            if name == str(var):
+                return _num(v)
+            name = None
+    return None
+
+
 # An affine map (a, b, c, d, e, f) takes (x, y) to (a x + c y + e, b x + d y + f).
 
 def _apply(m, x, y):
@@ -122,7 +146,8 @@ FLIP = (-1.0, 0.0, 0.0, 1.0, 0.0, 0.0)         # an extrusion of (0, 0, -1): the
 
 
 class _Reader:
-    def __init__(self, blocks):
+    def __init__(self, blocks, styles):
+        self.styles, self.dimensions = styles, []
         self.blocks, self.edges, self.counts, self.skipped = blocks, [], {}, {}
         self.curves = self.expanded = 0
 
@@ -166,6 +191,8 @@ class _Reader:
     def entity(self, kind, tags, verts, m, stack):
         if kind == "POLYLINE" and int(_get(tags, 70)) & (8 | 16 | 64):   # 3D polyline, polygon mesh, polyface mesh
             return self.skip("3D POLYLINE")
+        if kind == "DIMENSION" and not stack:
+            return self.dimension(tags, m)
         if kind not in ("LINE", "ARC", "CIRCLE", "LWPOLYLINE", "POLYLINE", "ELLIPSE", "SPLINE", "INSERT"):
             return self.skip(kind)
         if int(_get(tags, 67)) == 1:
@@ -212,6 +239,40 @@ class _Reader:
         else:
             pts = [(x, y, b) for x, y, b, f in verts if not f & 16]          # drop spline frame points
             self.polyline(pts, bool(int(_get(tags, 70)) & 1), m, kind)
+
+    def dimension(self, tags, m):
+        if int(_get(tags, 67)) == 1:
+            return self.skip("paper space")
+        if int(_get(tags, 60)) == 1:
+            return self.skip("invisible")
+        kind = int(_get(tags, 70)) & 7
+        if kind not in KINDS:
+            return self.skip("angular or ordinate DIMENSION")
+        if abs(_get(tags, 210)) > 1e-9 or abs(_get(tags, 220)) > 1e-9:
+            return self.skip("not in the XY plane")
+        a, b = (13, 14) if kind < 2 else (10, 15)
+        if not {a, a + 10, b, b + 10} <= {c for c, _ in tags}:
+            return self.skip("DIMENSION without its points")
+        dx, dy = _get(tags, b) - _get(tags, a), _get(tags, b + 10) - _get(tags, a + 10)
+        turn = math.radians(_get(tags, 50))
+        length = abs(dx * math.cos(turn) + dy * math.sin(turn)) if kind == 0 else math.hypot(dx, dy)
+        x, y = _get(tags, 10), _get(tags, 20)
+        if any(c == 11 for c, _ in tags):              # the middle of the text, in the plane of the extrusion
+            x, y = _get(tags, 11) * (-1 if _get(tags, 230, 1.0) < 0 else 1), _get(tags, 21)
+        elif kind < 2 and length > 0:                  # no text: the middle of the dimension line
+            ux, uy = (math.cos(turn), math.sin(turn)) if kind == 0 else (dx / length, dy / length)
+            t = (_get(tags, a) + dx / 2 - x) * ux + (_get(tags, a + 10) + dy / 2 - y) * uy
+            x, y = x + t * ux, y + t * uy
+        x, y = _apply(m, x, y)
+        if not max(length, abs(x), abs(y)) <= MAX_COORD:
+            raise ValueError(FAR)
+        factor = _override(tags, 144)
+        if factor is None:
+            factor = self.styles.get(_text(tags, 3).upper(), 1.0)
+        if not 1e-6 <= factor <= 1e6:                  # a negative factor only counts in paper space
+            factor = 1.0
+        text = next((v for c, v in tags if c == 1), "")
+        self.dimensions.append(Dimension(KINDS[kind], length, factor, text, x, y))
 
     def polyline(self, pts, closed, m, kind):
         n, sim = len(pts), similarity(m)
@@ -287,7 +348,7 @@ def read_dxf(data: bytes | str) -> Drawing:
         text = data.decode("utf-8", errors="replace")
     else:
         text = data
-    ents, blocks, insunits = _entities(text)
+    ents, blocks, insunits, styles = _entities(text)
     notes = []
     if insunits in UNITS:
         units, scale = UNITS[insunits]
@@ -295,9 +356,9 @@ def read_dxf(data: bytes | str) -> Drawing:
         units, scale = "mm", 1.0
         notes.append("The file doesn't say which units it uses ($INSUNITS); millimetres assumed."
                      if insunits in (None, 0) else f"Unusual units code $INSUNITS = {insunits}; millimetres assumed.")
-    r = _Reader(blocks)
+    r = _Reader(blocks, styles)
     r.walk(ents, (scale, 0.0, 0.0, scale, 0.0, 0.0))
     # an arc between two near points can still go a long way round, so its length counts too
     if any(not abs(v) <= MAX_COORD for e in r.edges for v in (e.x0, e.y0, e.x1, e.y1, e.length / 10)):
         raise ValueError(FAR)
-    return Drawing(r.edges, units, scale, r.counts, r.skipped, notes)
+    return Drawing(r.edges, units, scale, r.counts, r.skipped, notes, r.dimensions)
