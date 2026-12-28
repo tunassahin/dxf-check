@@ -73,4 +73,4 @@ def test_the_connector():
     assert good.structured_content["price"] == quote(FIXED.read_bytes(), "", "stainless", 2, 25)["price"]
     assert "not a real price" in good.content[0].text
     assert draft.structured_content["price"] is None and not draft.is_error
-    assert bad.is_error and bad.content[0].text == "Nothing to cut found in this drawing."
+    assert bad.is_error and bad.content[0].text == "Not a DXF file: it has no sections."

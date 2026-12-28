@@ -366,20 +366,71 @@ def test_contours_that_only_touch_do_not_cross():
 
 
 def test_random_circles_cross_exactly_when_geometry_says_so():
+    """600 pairs, half of them within 0.05 mm of touching. That half used to be left out here, and there
+    the check was wrong: circles that overlapped by up to 0.04 mm passed."""
     rng = random.Random(8)
     seen = [0, 0]
-    for _ in range(300):
+    for k in range(600):
         r0, r1, d = rng.uniform(2, 40), rng.uniform(2, 40), rng.uniform(0, 80)
+        if k % 2:
+            near = rng.choice([rng.uniform(0.0101, 0.05), rng.uniform(-0.05, 0.0099)])
+            d = r0 + r1 - near if rng.random() < 0.5 or abs(r0 - r1) < 0.1 else abs(r0 - r1) + near
         a, ox, oy = rng.uniform(0, 2 * PI), rng.uniform(-50, 50), rng.uniform(-50, 50)
-        depth = min(r0 + r1 - d, d - abs(r0 - r1))           # > 0 when the circles intersect
-        if abs(depth) < 0.1:
-            continue
+        depth = min(r0 + r1 - d, d - abs(r0 - r1)) - 0.01    # > 0 when they overlap by more than 0.01 mm
         rep = run(dxf(lambda m: (m.add_circle((ox, oy), r0), m.add_circle((ox + d * math.cos(a), oy + d * math.sin(a)), r1))))
         assert len(crossings(rep)) == (depth > 0), (r0, r1, d)
         seen[depth > 0] += 1
         for i in crossings(rep):
-            assert math.hypot(i.x - ox, i.y - oy) == pytest.approx(r0, abs=0.03)
-    assert min(seen) > 50
+            assert math.hypot(i.x - ox, i.y - oy) == pytest.approx(r0, abs=1e-6)
+    assert min(seen) > 200
+
+
+def test_a_corner_that_pokes_out_crosses():
+    for deep, n in ((0.03, 1), (0.005, 0)):
+        rep = run(dxf(lambda m: (m.add_circle((0, 0), 20), m.add_lwpolyline(
+            [(20 + deep, 0), (10, 5), (10, -5)], close=True))))
+        assert len(crossings(rep)) == n
+
+
+@pytest.mark.parametrize("side", ["left", "right", "bottom", "top"])
+def test_a_hole_that_touches_the_edge_is_a_hole(side):
+    """A circle starts at its right-hand end. When that point lay on the outline it counted as outside,
+    and the hole became a second part with no warning."""
+    x, y = {"left": (5, 10), "right": (15, 10), "bottom": (10, 5), "top": (10, 15)}[side]
+    for ox, oy in ((0, 0), (-3127.3, 881.7)):
+        rep = run(dxf(lambda m: (rect(m, ox, oy, 20, 20), m.add_circle((ox + x, oy + y), 5))), thickness=3)
+        assert len(rep.parts) == 1 and len(rep.parts[0]["holes"]) == 1
+        assert rep.parts[0]["area"] == pytest.approx(400 - 25 * PI, abs=1e-6)
+        assert kinds(rep) == ["narrow-web"]
+
+
+def test_touching_holes_on_random_plates():
+    rng = random.Random(3)
+    for _ in range(200):
+        w, h, r, a = rng.uniform(30, 90), rng.uniform(30, 90), rng.uniform(2, 9), rng.uniform(0, 2 * PI)
+        ox, oy, y = rng.uniform(-1e4, 1e4), rng.uniform(-1e4, 1e4), rng.uniform(10, 20)
+        c, s = math.cos(a), math.sin(a)
+        put = lambda x, y: (ox + c * x - s * y, oy + s * x + c * y)
+        rep = run(dxf(lambda m: (m.add_lwpolyline([put(0, 0), put(w, 0), put(w, h), put(0, h)], close=True),
+                                 m.add_circle(put(w - r, y), r))), thickness=1)
+        assert len(rep.parts) == 1 and rep.parts[0]["area"] == pytest.approx(w * h - PI * r * r, abs=1e-3)
+
+
+# ---------------------------------------------------------------- area away from the origin
+
+@pytest.mark.parametrize("x", [0, 1e5, -4e6])
+def test_a_joined_gap_does_not_change_the_area_with_the_place(x):
+    """The joined gap used to be left out of the sum: 100 mm2 at the origin, 300 mm2 at x = 100 m."""
+    rep = run(dxf(lambda m: [m.add_line(p, q) for p, q in (((x, 0), (x + 10, 0)), ((x + 10, 0), (x + 10, 10)),
+                                                          ((x + 10, 10), (x, 10)), ((x, 10), (x, 0.004)))]))
+    assert rep.issues == [] and rep.parts[0]["area"] == pytest.approx(100, abs=1e-6)
+
+
+def test_area_far_from_the_origin():
+    rep = run(dxf(lambda m: (rect(m, 99e6, 99e6, 5.1, 5.1))), thickness=1)
+    assert rep.parts[0]["area"] == pytest.approx(5.1 ** 2, abs=1e-5)
+    rep = run(dxf(lambda m: rounded_rect(m, 90, 50, 8, 5e6, -5e6)))
+    assert rep.parts[0]["area"] == pytest.approx(90 * 50 - (4 - PI) * 64, abs=1e-5)
 
 
 def test_two_holes_that_cross_are_one_issue_not_also_a_web_of_zero():
@@ -389,7 +440,9 @@ def test_two_holes_that_cross_are_one_issue_not_also_a_web_of_zero():
 
 def test_impossible_settings_are_rejected():
     data = dxf(lambda m: rect(m, 0, 0, 10, 10))
-    for kw in ({"feed": -5}, {"thickness": 0, "feed": 1000}, {"rapid": 0}, {"pierce": -1}):
+    for kw in ({"feed": -5}, {"thickness": 0, "feed": 1000}, {"rapid": 0}, {"pierce": -1}, {"hole_factor": -1}, {"tol": 0},
+               *({"feed": 1000, k: v} for k in ("thickness", "feed", "pierce", "rapid", "hole_factor", "web_factor")
+                 for v in (math.nan, math.inf))):
         with pytest.raises(ValueError):
             run(data, **kw)
 
@@ -401,6 +454,44 @@ def raw(*entity):
     tags = [(0, "SECTION"), (2, "HEADER"), (9, "$INSUNITS"), (70, 4), (0, "ENDSEC"), (0, "SECTION"), (2, "ENTITIES"),
             *entity, (0, "ENDSEC"), (0, "EOF")]
     return "\n".join(f"{c}\n{v}" for c, v in tags) + "\n"
+
+
+@pytest.mark.parametrize("data", [b"", b"\n \n", b"0\nLINE\n"])
+def test_an_empty_file_is_refused(data):
+    with pytest.raises(ValueError, match="Not a DXF file"):
+        read_dxf(data)
+
+
+def test_a_drawing_with_nothing_to_cut_does_not_pass():
+    assert kinds(run(dxf(lambda m: None))) == ["empty"]
+    assert kinds(run(dxf(lambda m: m.add_text("ISO 2768")))) == ["empty", "unsupported"]
+
+
+def test_a_file_that_was_cut_short_does_not_pass():
+    whole = dxf(lambda m: (m.add_circle((0, 0), 10), m.add_circle((50, 0), 10)))
+    assert run(whole).issues == []
+    half = whole[:whole.rindex(b"CIRCLE") - 5]
+    rep = run(half)
+    assert len(rep.parts) == 1 and "incomplete" in kinds(rep)
+
+
+def test_a_very_short_ellipse_arc_is_not_a_whole_ellipse():
+    """0.000009 radians of a 2 m ellipse is 0.0144 mm. It used to be cut as 11 metres."""
+    rep = run(raw((0, "ELLIPSE"), (10, 0), (20, 0), (11, 2000), (21, 0), (40, 0.8), (41, 0), (42, 0.000009)))
+    assert rep.cut_length == pytest.approx(0.0144, rel=1e-3) and kinds(rep) == ["open"]
+    whole = run(raw((0, "ELLIPSE"), (10, 0), (20, 0), (11, 20), (21, 0), (40, 0.8), (41, 0), (42, 6.283186)))
+    assert len(whole.parts) == 1 and whole.issues == []
+
+
+def test_a_full_turn_with_a_digit_too_many():
+    rep = run(raw((0, "ARC"), (10, 0), (20, 0), (40, 10), (50, 0), (51, 360.0000001)))
+    assert rep.issues == [] and rep.cut_length == pytest.approx(20 * PI)
+
+
+@pytest.mark.parametrize("kind", ["CIRCLE", "ARC"])
+def test_a_negative_radius_is_reported(kind):
+    rep = run(raw((0, kind), (10, 0), (20, 0), (40, -5), (50, 0), (51, 90)))
+    assert kinds(rep) == ["empty", "unsupported"]
 
 
 @pytest.mark.parametrize("bad", ["nan", "inf", "-inf", "1,5", "", "SPLINE"])

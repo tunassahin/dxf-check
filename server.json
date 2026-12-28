@@ -8,12 +8,12 @@
     "source": "github"
   },
   "websiteUrl": "https://tunasahin.com/projects/dxf-check/",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "packages": [
     {
       "registryType": "pypi",
       "identifier": "dxfcheck",
-      "version": "1.5.0",
+      "version": "1.6.0",
       "runtimeHint": "uvx",
       "transport": {
         "type": "stdio"

@@ -35,15 +35,15 @@ Time at 3.60 m/min: 20.1 s (cutting 14.6, piercing 4.0, travel 1.5)
   [narrow-web] Web of 2 mm near (1, 75), narrower than 3 mm (1 x the sheet): it may warp or burn through.
 ```
 
-None of these stop a file from opening, which is why they reach the machine. A 0.2 mm gap in a slot means the slug stays attached; a line exported twice is cut twice and burns the edge. [`examples/bracket.dxf`](https://github.com/tunassahin/dxf-check/blob/main/examples/bracket.dxf) is the fixed drawing: no issues, 884 mm of cutting, about 20 s per part.
+None of these stop a file from opening, which is why they reach the machine. A 0.2 mm gap in a slot can leave the slug attached, depending on the kerf; a line exported twice is cut twice by many CAM programs, which burns the edge. [`examples/bracket.dxf`](https://github.com/tunassahin/dxf-check/blob/main/examples/bracket.dxf) is the fixed drawing: no issues, 884 mm of cutting, about 20 s per part.
 
 ## What it does
 
-1. Reads LINE, ARC, CIRCLE, LWPOLYLINE (with bulges), the older 2D POLYLINE, ELLIPSE and SPLINE from model space, in any of the common units (`$INSUNITS`), including arcs written with a flipped extrusion (mirrored). Blocks are exploded: turned, mirrored, stretched, in arrays and inside other blocks. Anything else (TEXT, HATCH, paper space) is counted, reported and left out.
+1. Reads LINE, ARC, CIRCLE, LWPOLYLINE (with bulges), the older 2D POLYLINE, ELLIPSE and SPLINE from model space, in any of the common units (`$INSUNITS`), including arcs written with a flipped extrusion (mirrored). Blocks are exploded: turned, mirrored, stretched, in arrays and inside other blocks. Anything else (TEXT, HATCH, paper space) is counted, reported and left out. A file without anything to cut, or one that stops before its end mark, is reported too.
    - Curves become arcs. An ellipse, a spline (rational and uneven knots included) or an arc stretched by its block is cut into Bézier pieces, and each piece is fitted with a biarc: two arcs with a common tangent. Pieces are halved until the arcs are within 0.001 mm of the curve, so the outline stays smooth and the file stays small. A circle that was exported as a spline comes back as one circle.
 2. Joins edge ends that are within 0.01 mm into nodes, drops zero-length edges and exact duplicates, and reports partial overlaps of lines and of arcs on the same circle.
 3. Traces contours through nodes where exactly two edges meet. Three or more edges at one point are reported as a junction.
-4. Nests the closed contours: even depth is a part's outline, odd depth a hole, so a disc inside a ring is a part of its own. Two outlines that cross (a hole that runs over an edge, parts that overlap) are reported with the point where they meet; outlines that only touch are not.
+4. Nests the closed contours: even depth is a part's outline, odd depth a hole, so a disc inside a ring is a part of its own. Two outlines that cross by more than 0.01 mm (a hole that runs over an edge, parts that overlap) are reported with the point where they meet; outlines that only touch are not.
 5. Compares the numbers with the drawing (below).
 6. Checks holes against the sheet thickness (circles by diameter, other shapes by 4A/P) and the webs between a part's holes and its edge. Both limits default to 1 × the thickness, a common rule of thumb; change them for your machine and material.
 7. Orders the cuts (everything inside a contour before the contour, then the nearest pierce point) and estimates the time as cutting + piercing + travel.
@@ -61,7 +61,7 @@ A third kind, `dimension-scale`, is a drawing that isn't at full size: its dimen
 
 Linear, aligned, radius and diameter dimensions in model space are compared, to the decimals that are written: 45 fits 45.3 mm, 45.0 doesn't. Tolerances, fits, `Ø`, `R`, `2x` and brackets around the number are understood. Any other text ("see note", "2 x 45°") is counted and left alone, and so are angles, ordinates and dimensions inside blocks.
 
-Lengths, areas and bounding boxes are exact for lines and arcs, and within that 0.001 mm for ellipses and splines. Arcs become polygons (within 0.01 mm) only for the nesting and web-width checks.
+Lengths, areas and bounding boxes are calculated from the lines and arcs themselves, without polygons. For ellipses and splines the arcs are within that 0.001 mm of the curve. Gaps of up to 0.01 mm that were joined count as closed with a straight line. Arcs become polygons (within 0.01 mm) only for the nesting and the web widths, so a web that is within 0.02 mm of its limit can fall on either side.
 
 ## Cutting speeds
 
@@ -77,14 +77,15 @@ The material presets are example speeds for a 1.5 kW fibre laser, taken from the
 
 - A plate with three holes, a rounded rectangle (bulge arcs), a clockwise slot with negative bulges and the same slot drawn as lines and arcs all give their exact area, perimeter and bounding box.
 - On 20 random polylines with bulges, the area matches arcs built independently by ezdxf's `bulge_to_arc` to 1e-7.
-- Moving and rotating a part changes nothing; an inch drawing is scaled by 25.4; an R12 `POLYLINE` reads the same as an `LWPOLYLINE`; a mirrored arc lands mirrored; a hand-written R12 file with no header is read in mm with a note.
+- Moving and rotating a part changes nothing, also 100 km from the origin (the area to 10⁻⁵ mm²) and with a joined gap in the outline; an inch drawing is scaled by 25.4; an R12 `POLYLINE` reads the same as an `LWPOLYLINE`; a mirrored arc lands mirrored; a hand-written R12 file with no header is read in mm with a note.
 - Each issue is triggered on purpose, just above and just below its limit: a 0.4 mm gap is open while 0.004 mm is joined, a 2.98 mm hole in 3 mm sheet is flagged while 3.00 mm is not, webs of 1.5 and 2 mm are measured within the polygon tolerance.
-- On 300 random pairs of circles, "crossing" is reported exactly when |r₁ − r₂| < distance < r₁ + r₂, and never when they only touch.
+- On 600 random pairs of circles, "crossing" is reported exactly when they overlap by more than 0.01 mm. Half of the pairs are within 0.05 mm of touching. Until version 1.6.0 this test left out everything within 0.1 mm, and overlaps of up to 0.04 mm passed without a word.
+- A hole that touches the edge stays a hole, on every side and on 200 random turned plates. Until 1.6.0 one that touched the right-hand edge became a second part, with no warning.
 - 60 random splines (degree 2 to 5, rational, uneven and double knots) stay within 0.001 mm of ezdxf's own evaluation of the curve at 301 points each; ellipses match πab and their numerically integrated perimeter; fitted arcs meet without a kink.
 - 40 blocks inserted with random turns, mirrors and scales, half of them stretched, give the same contours as ezdxf's own explode; so does a 3 × 2 array of nested blocks. A block that contains itself is reported, and one that expands without end is refused.
 - Holes are always cut before their outline, the travel and time add up by hand, and the feed table is never faster for thicker sheet.
 - Dimensions: 150 random ones have the length that ezdxf measures. On 43 public test drawings from five projects, 497 dimensions were read; for the 477 that could be paired with ezdxf the lengths agree, except where the two points lie at different heights and this tool takes the flat length. One number was wrong: 5.35 where 53.5 mm is drawn.
-- 1000 damaged copies of the example files give a report or a clear error, never a crash. Until version 1.4.1 one damaged number, such as a coordinate of 10¹² mm in an ellipse, could keep the program busy until the memory was full.
+- 1000 damaged copies of the example files give a report or a clear error, never a crash. Until version 1.4.1 one damaged number, such as a coordinate of 10¹² mm in an ellipse, could keep the program busy until the memory was full. An empty file, a file that was cut short and a setting that isn't a number don't pass either.
 - The Claude tool is called through a real client, in memory and as a separate process: it gives the same report as the library, passes the limits on, refuses a missing thickness and explains why a file can't be read.
 
 The drawings in the tests are written with [ezdxf](https://ezdxf.mozman.at/), an independent DXF library, so the reader is checked against files it didn't write itself.
@@ -95,7 +96,7 @@ The drawings in the tests are written with [ezdxf](https://ezdxf.mozman.at/), an
 dxfcheck part.dxf --thickness 3 --material stainless
 dxfcheck part.dxf -t 2 --feed 5000 --pierce 0.3 --json
 pip install -r requirements-dev.txt     # only for the tests, the examples and the figure
-pytest                                   # 148 tests, ~20 s
+pytest                                   # 167 tests, ~20 s
 python example.py
 ```
 
@@ -109,7 +110,7 @@ for issue in rep.issues:
 print(rep.cut_length, rep.parts, rep.time["total"])
 ```
 
-The command exits with 0 when the drawing is clean, 1 when it found issues and 2 when it couldn't read the file, so it can sit in a script before files go to the machine.
+The command exits with 0 when the drawing is clean, 1 when it found issues and 2 when it couldn't read the file, so it can sit in a script before files go to the machine. A clean report means that none of the mistakes above were found, not that the part is right.
 
 ## Use it from Claude
 

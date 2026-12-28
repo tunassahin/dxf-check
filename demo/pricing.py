@@ -18,7 +18,7 @@ RATES = {
 }
 
 # With these the part can't be cut as drawn, so there is no price. Everything else is only a warning.
-STOPS = {"open", "crossing", "junction", "dimension-scale", "dimension-text"}
+STOPS = {"incomplete", "open", "crossing", "junction", "dimension-scale", "dimension-text"}
 MAX_EDGES = 20_000
 
 

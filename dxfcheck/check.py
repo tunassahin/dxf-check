@@ -14,7 +14,8 @@ The steps, in order:
 7. Order the cuts (holes before the outline around them, nearest first) and estimate the time.
 
 Every length is in mm. The polygon versions of arcs, used for nesting and web widths only, stay
-within CHORD_TOL of the true curve; lengths, areas and bounding boxes are exact. Ellipses and
+within CHORD_TOL of the true curve; lengths, areas, bounding boxes and the points where outlines
+meet come from the lines and arcs themselves. Ellipses and
 splines arrive here as arcs already, within 0.001 mm of the curve (see curves.py).
 """
 
@@ -62,6 +63,7 @@ class Contour:
     parent: int = -1
     role: str = "open"                # "outline", "hole" or "open"
     size: float = 0.0                 # hole diameter (equivalent 4A/P unless a circle)
+    loop: list = field(default_factory=list)      # closed: [(Edge, bbox)] all forwards, joined gaps bridged
 
 
 @dataclass
@@ -103,13 +105,19 @@ def end(e: Edge, rev: bool):
     return (e.x0, e.y0) if rev else (e.x1, e.y1)
 
 
-def area_term(e: Edge, rev: bool) -> float:
-    """This edge's share of the contour integral (x dy - y dx) / 2."""
-    if e.kind == "line":
-        a = 0.5 * (e.x0 * e.y1 - e.x1 * e.y0)
-    else:
-        a = 0.5 * (e.cx * (e.y1 - e.y0) - e.cy * (e.x1 - e.x0) + e.r * e.r * e.sweep)
-    return -a if rev else a
+def area_of(loop) -> float:
+    """Signed area inside a closed loop, CCW > 0: the triangles from its first point to every edge, plus the
+    segment between each arc and its chord. Measured from the contour itself, so that a part far from the
+    origin has the same area."""
+    ox, oy = loop[0][0].x0, loop[0][0].y0
+    a = 0.0
+    for e, _ in loop:
+        a += 0.5 * ((e.x0 - ox) * (e.y1 - oy) - (e.x1 - ox) * (e.y0 - oy))
+        if e.kind == "arc":
+            s = e.sweep
+            bow = s - math.sin(s) if abs(s) > 0.1 else s ** 3 / 6 * (1 - s * s / 20 * (1 - s * s / 42 * (1 - s * s / 72)))
+            a += 0.5 * e.r * e.r * bow
+    return a
 
 
 def arc_steps(r: float, sweep: float) -> int:
@@ -218,58 +226,158 @@ def gap(p: Contour, q: Contour, w: float):
     return best if best[0] > 1e-9 else (0.0, *best[1:])
 
 
-def crossing(p: Contour, q: Contour, tol: float):
-    """Where closed contour q passes from inside p to outside it (or back), or None.
+def _forward(e: Edge, rev: bool) -> Edge:
+    if not rev:
+        return e
+    return Edge(e.kind, e.x1, e.y1, e.x0, e.y0, e.cx, e.cy, e.r, e.a0 + e.sweep, -e.sweep, e.source, e.curve)
 
-    q is walked piece by piece, cut at every point where it meets p, and each piece is
-    inside or outside p. Pieces that stay within `clear` of p's edge don't count: arcs are
-    polygons here, up to CHORD_TOL off the true curve, and contours that only touch or
-    share an edge are not crossing.
+
+def loop_of(oriented) -> list:
+    """The edges of a closed contour, all running forwards, with a short line over every gap that was joined."""
+    es = [_forward(e, rev) for e, rev in oriented]
+    out = []
+    for k, e in enumerate(es):
+        out.append(e)
+        n = es[(k + 1) % len(es)]
+        if e.x1 != n.x0 or e.y1 != n.y0:
+            out.append(Edge("line", e.x1, e.y1, n.x0, n.y0))
+    return [(e, edge_bbox(e)) for e in out]
+
+
+def _apart(a, b, w) -> bool:
+    return a[0] > b[2] + w or b[0] > a[2] + w or a[1] > b[3] + w or b[1] > a[3] + w
+
+
+def _on(e: Edge, t: float):
+    """The point a fraction t along the edge."""
+    if e.kind == "line":
+        return e.x0 + t * (e.x1 - e.x0), e.y0 + t * (e.y1 - e.y0)
+    a = e.a0 + t * e.sweep
+    return e.cx + e.r * math.cos(a), e.cy + e.r * math.sin(a)
+
+
+def _nearest(e: Edge, x, y):
+    """Distance from a point to the edge itself (not to its polygon), and how far along the nearest point is."""
+    if e.kind == "arc":
+        turn = math.atan2(y - e.cy, x - e.cx) - e.a0
+        turn = (turn if e.sweep > 0 else -turn) % TAU
+        if turn <= abs(e.sweep):
+            return abs(math.hypot(x - e.cx, y - e.cy) - e.r), turn / abs(e.sweep)
+        d0, d1 = math.hypot(x - e.x0, y - e.y0), math.hypot(x - e.x1, y - e.y1)
+        return (d0, 0.0) if d0 <= d1 else (d1, 1.0)
+    dx, dy = e.x1 - e.x0, e.y1 - e.y0
+    L2 = dx * dx + dy * dy
+    t = 0.0 if L2 == 0 else max(0.0, min(1.0, ((x - e.x0) * dx + (y - e.y0) * dy) / L2))
+    return math.hypot(x - e.x0 - t * dx, y - e.y0 - t * dy), t
+
+
+def _meet(e: Edge, f: Edge) -> list:
+    """Where two edges meet, as fractions along e. Lines and arcs are solved as what they are."""
+    line_e = e.kind == "line" or e.r * e.sweep ** 2 < 1e-5            # an arc this flat is a line within 0.00000125 mm
+    line_f = f.kind == "line" or f.r * f.sweep ** 2 < 1e-5
+    pts = []
+    if line_e and line_f:
+        dx, dy, ex, ey = e.x1 - e.x0, e.y1 - e.y0, f.x1 - f.x0, f.y1 - f.y0
+        den = dx * ey - dy * ex
+        if abs(den) > 1e-9 * math.hypot(dx, dy) * math.hypot(ex, ey):
+            t = ((f.x0 - e.x0) * ey - (f.y0 - e.y0) * ex) / den
+            pts.append((e.x0 + t * dx, e.y0 + t * dy))
+    elif line_e or line_f:
+        g, a = (e, f) if line_e else (f, e)
+        dx, dy = g.x1 - g.x0, g.y1 - g.y0
+        L = math.hypot(dx, dy)
+        if L > 0:
+            ux, uy = dx / L, dy / L
+            s, h = (a.cx - g.x0) * ux + (a.cy - g.y0) * uy, (a.cx - g.x0) * uy - (a.cy - g.y0) * ux
+            if abs(h) <= a.r:
+                w = math.sqrt((a.r - h) * (a.r + h))
+                pts = [(g.x0 + (s + k) * ux, g.y0 + (s + k) * uy) for k in (-w, w)]
+    else:
+        dx, dy = f.cx - e.cx, f.cy - e.cy
+        d = math.hypot(dx, dy)
+        if d > 1e-9:
+            s = d / 2 + (e.r - f.r) * (e.r + f.r) / (2 * d)
+            if abs(s) <= e.r:
+                w = math.sqrt((e.r - s) * (e.r + s))
+                pts = [(e.cx + (s * dx - k * dy) / d, e.cy + (s * dy + k * dx) / d) for k in (-w, w)]
+    out = []
+    for x, y in pts:
+        d, t = _nearest(e, x, y)
+        if d <= 1e-3 and _nearest(f, x, y)[0] <= 1e-3:
+            out.append(t)
+    return out
+
+
+def _clear(x, y, edges, w) -> bool:
+    """Is the point farther than w from all of these edges?"""
+    for e, b in edges:
+        if b[0] - w <= x <= b[2] + w and b[1] - w <= y <= b[3] + w and _nearest(e, x, y)[0] <= w:
+            return False
+    return True
+
+
+def lies_in(c: Contour, o: Contour, tol: float) -> bool:
+    """Is contour c inside the closed contour o? Asked at a point of c that isn't on o's edge, where the answer
+    would be a matter of round-off: a hole may touch the outline just where it starts."""
+    w = max(tol, CHORD_TOL) + 1e-6
+    n = len(c.poly)
+    for x, y in c.poly:
+        if _clear(x, y, o.loop, w):
+            return inside((x, y), o.poly)
+    for k in range(n if c.closed else n - 1):
+        (x0, y0), (x1, y1) = c.poly[k], c.poly[(k + 1) % n]
+        x, y = (x0 + x1) / 2, (y0 + y1) / 2
+        if _clear(x, y, o.loop, w):
+            return inside((x, y), o.poly)
+    return inside(c.poly[0], o.poly)
+
+
+SAMPLES = 8
+
+
+def _passes(p: Contour, q: Contour, tol: float):
+    """Where q goes from inside p to outside it (or back), or None.
+
+    q is walked edge by edge, cut at every point where it meets p, and looked at in a few places on
+    each piece. Places within w of p's edge don't count, so contours that only touch or share an edge
+    don't cross. Distances are to the true lines and arcs. The inside test uses p's polygon, which is
+    safe there: the polygon is nowhere farther than CHORD_TOL from the curve.
     """
-    if p.bbox[0] > q.bbox[2] or q.bbox[0] > p.bbox[2] or p.bbox[1] > q.bbox[3] or q.bbox[1] > p.bbox[3]:
+    w = max(tol, CHORD_TOL) + 1e-6
+    near = [(e, b) for e, b in p.loop if not _apart(b, q.bbox, w)]
+    cuts, close, found = [], [], False
+    for e, b in q.loop:
+        mine = [(f, g) for f, g in near if not _apart(b, g, w)]
+        ts = sorted(t for f, g in mine for t in _meet(e, f))
+        found = found or bool(ts)
+        cuts.append(ts)
+        close.append(mine)
+    if not found:
         return None
-    clear = 2 * (tol + CHORD_TOL)
-    near = _segments_near(p.poly, q.bbox, clear)
-    if not near:
-        return None
-    n = len(q.poly)
-    cuts = {}                                      # segment of q -> parameters where it meets p
-    for k in range(n):
-        c, d = q.poly[k], q.poly[(k + 1) % n]
-        dx, dy = d[0] - c[0], d[1] - c[1]
-        x0, x1, y0, y1 = min(c[0], d[0]) - tol, max(c[0], d[0]) + tol, min(c[1], d[1]) - tol, max(c[1], d[1]) + tol
-        for a, b in near:
-            if (a[0] < x0 and b[0] < x0) or (a[0] > x1 and b[0] > x1) or (a[1] < y0 and b[1] < y0) or (a[1] > y1 and b[1] > y1):
-                continue
-            ex, ey = b[0] - a[0], b[1] - a[1]
-            den = dx * ey - dy * ex
-            if abs(den) <= 1e-9 * math.hypot(dx, dy) * math.hypot(ex, ey):       # parallel
-                continue
-            t = ((a[0] - c[0]) * ey - (a[1] - c[1]) * ex) / den
-            u = ((a[0] - c[0]) * dy - (a[1] - c[1]) * dx) / den
-            if -1e-9 <= t <= 1 + 1e-9 and -1e-9 <= u <= 1 + 1e-9:
-                cuts.setdefault(k, []).append(t)
-    if not cuts:
-        return None
-
     state, meet = None, None
-    for k in range(n):
-        c, d = q.poly[k], q.poly[(k + 1) % n]
-        dx, dy = d[0] - c[0], d[1] - c[1]
+    for (e, _), ts, mine in zip(q.loop, cuts, close):
         t0 = 0.0
-        for t1, met in [(t, True) for t in sorted(cuts.get(k, ()))] + [(1.0, False)]:
-            if t1 - t0 > 1e-9:
-                tm = (t0 + t1) / 2
-                x, y = c[0] + tm * dx, c[1] + tm * dy
-                now = inside((x, y), p.poly)
-                if now != state and all(_pt_seg(x, y, *a, *b)[0] > clear for a, b in near):
-                    if state is not None:
-                        return meet if meet is not None else (x, y)
-                    state = now
+        for t1, met in [(t, True) for t in ts] + [(1.0, False)]:
+            if t1 - t0 > 1e-12:
+                for k in range(SAMPLES + 1):
+                    x, y = _on(e, t0 + (t1 - t0) * k / SAMPLES)
+                    if _clear(x, y, mine, w):
+                        now = inside((x, y), p.poly)
+                        if state is None:
+                            state = now
+                        elif now != state:
+                            return meet if meet is not None else (x, y)
             if met:
-                meet = (c[0] + t1 * dx, c[1] + t1 * dy)
+                meet = _on(e, t1)
                 t0 = t1
     return None
+
+
+def crossing(p: Contour, q: Contour, tol: float):
+    """Where two closed contours cross by more than 0.01 mm (or tol, if that is larger), or None."""
+    if _apart(p.bbox, q.bbox, 0.0):
+        return None
+    return _passes(p, q, tol) or _passes(q, p, tol)       # a corner that pokes out shows only on its own walk
 
 
 # ---------------------------------------------------------------- nodes and clean-up
@@ -387,6 +495,12 @@ def compare_dimensions(dwg: Drawing, issues: list) -> str:
 
 def check(dwg: Drawing, s: Settings | None = None) -> Report:
     s = s or Settings()
+    for name in ("thickness", "feed", "pierce", "rapid", "hole_factor", "web_factor", "tol"):
+        v = getattr(s, name)
+        if v is not None and not math.isfinite(v):         # "nan" would pass every comparison below
+            raise ValueError(f"The setting {name} must be a number, not {v}.")
+    if s.hole_factor < 0 or s.web_factor < 0 or s.tol <= 0:
+        raise ValueError("The hole and web factors can't be negative, and tol must be positive.")
     if s.thickness <= 0:
         raise ValueError("Thickness must be positive.")
     if s.feed is not None and s.feed <= 0:
@@ -400,6 +514,10 @@ def check(dwg: Drawing, s: Settings | None = None) -> Report:
     for reason, n in dwg.skipped.items():
         issues.append(Issue("unsupported", f"{n} {reason} {'entity' if n == 1 else 'entities'} ignored: "
                             "the check only follows lines, arcs, circles, polylines, ellipses and splines.", math.nan, math.nan))
+
+    if not dwg.complete:
+        issues.append(Issue("incomplete", "The file stops without its end mark (EOF): part of the drawing may be missing.",
+                            math.nan, math.nan))
 
     notes = list(dwg.notes)
     if dwg.dimensions:
@@ -525,10 +643,12 @@ def check(dwg: Drawing, s: Settings | None = None) -> Report:
             poly.extend(points(e, rev))
         if not closed:
             poly.append(end(*oriented[-1]))
+        loop = loop_of(oriented) if closed else []
         contours.append(Contour(
-            oriented, closed, sum(e.length for e, _ in oriented),
-            sum(area_term(e, rev) for e, rev in oriented) if closed else 0.0,
-            poly, merge_bbox(edge_bbox(e) for e, _ in oriented)))
+            oriented, closed, sum(e.length for e, _ in oriented), area_of(loop) if closed else 0.0,
+            poly, merge_bbox(edge_bbox(e) for e, _ in oriented), loop=loop))
+    if not contours:
+        issues.append(Issue("empty", "Nothing to cut: no outline was found in model space.", math.nan, math.nan))
 
     # nesting
     closed_ids = [k for k, c in enumerate(contours) if c.closed]
@@ -543,7 +663,7 @@ def check(dwg: Drawing, s: Settings | None = None) -> Report:
             b, cb = o.bbox, c.bbox
             if cb[0] < b[0] - tol or cb[1] < b[1] - tol or cb[2] > b[2] + tol or cb[3] > b[3] + tol:
                 continue
-            if inside(c.poly[0], o.poly):
+            if lies_in(c, o, tol):
                 depth += 1
                 if best < 0 or abs(o.area) < abs(contours[best].area) * (1 - 1e-9):
                     best = m
@@ -621,7 +741,7 @@ def check(dwg: Drawing, s: Settings | None = None) -> Report:
             if waiting[k]:
                 continue
             d = math.hypot(contours[k].poly[0][0] - px, contours[k].poly[0][1] - py)
-            if d < bd:
+            if d < bd - 1e-9:                  # equally far: the first one drawn, not round-off
                 best, bd = k, d
         todo.remove(best)
         order.append(best)
@@ -636,7 +756,7 @@ def check(dwg: Drawing, s: Settings | None = None) -> Report:
     cut = sum(c.length for c in contours)
     time = {"cutting": cut / feed * 60, "piercing": len(contours) * s.pierce, "travel": travel / s.rapid * 60}
     time["total"] = time["cutting"] + time["piercing"] + time["travel"]
-    order_rank = {"unsupported": 0, "dimension-scale": 1, "dimension-text": 2, "dimension-blank": 3, "open": 4, "crossing": 5,
+    order_rank = {"incomplete": -2, "empty": -1, "unsupported": 0, "dimension-scale": 1, "dimension-text": 2, "dimension-blank": 3, "open": 4, "crossing": 5,
                   "duplicate": 6, "overlap": 7, "junction": 8, "small-hole": 9, "narrow-web": 10, "zero-length": 11}
     issues.sort(key=lambda i: order_rank[i.kind])
     return Report(dwg.units, dict(dwg.entities), dict(dwg.skipped), notes, bbox, cut, contours, parts,

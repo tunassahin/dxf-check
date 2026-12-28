@@ -30,6 +30,7 @@ class Drawing:
     skipped: dict = field(default_factory=dict)   # reason -> count
     notes: list = field(default_factory=list)
     dimensions: list = field(default_factory=list)
+    complete: bool = True                         # False: the file stops before its EOF mark
 
 
 def _pairs(text: str):
@@ -44,7 +45,9 @@ def _pairs(text: str):
 
 
 def _entities(text: str):
-    """The entities in model/paper space as (type, tags), the blocks by name, $INSUNITS and DIMLFAC by dimension style."""
+    """The entities in model/paper space as (type, tags), the blocks by name, $INSUNITS, DIMLFAC by
+    dimension style, and whether the file has its end mark."""
+    seen = ended = False
     section, want_name, var, insunits = None, False, None, None
     found, cur = {"ENTITIES": [], "BLOCKS": [], "TABLES": []}, None
     for code, val in _pairs(text):
@@ -56,10 +59,11 @@ def _entities(text: str):
         if code == 0:
             cur = None
             if val == "SECTION":
-                want_name = True
+                want_name = seen = True
             elif val == "ENDSEC":
                 section = None
             elif val == "EOF":
+                ended = True
                 break
             elif section in found:
                 cur = (val, [])
@@ -72,6 +76,8 @@ def _entities(text: str):
                 insunits = int(_num(val))
         elif cur is not None:
             cur[1].append((code, val))
+    if not seen:
+        raise ValueError("Not a DXF file: it has no sections.")
     blocks, block = {}, None
     for kind, tags in found["BLOCKS"]:
         if kind == "BLOCK":
@@ -82,7 +88,7 @@ def _entities(text: str):
         elif block is not None:
             block[1].append((kind, tags))
     styles = {_text(tags, 2).upper(): _get(tags, 144, 1.0) for kind, tags in found["TABLES"] if kind == "DIMSTYLE"}
-    return found["ENTITIES"], blocks, insunits, styles
+    return found["ENTITIES"], blocks, insunits, styles, ended
 
 
 def _num(val: str) -> float:
@@ -212,6 +218,8 @@ class _Reader:
             return self.spline(tags, m)
         if kind == "ELLIPSE":
             return self.ellipse(tags, m, below)
+        if kind in ("ARC", "CIRCLE") and _get(tags, 40) < 0:
+            return self.skip(f"{kind} with a negative radius")
         self.count(kind)
         if kind == "LINE":
             self.edges.append(line(*_apply(m, _get(tags, 10), _get(tags, 20)), *_apply(m, _get(tags, 11), _get(tags, 21))))
@@ -221,7 +229,7 @@ class _Reader:
             else:
                 d0, d1 = _get(tags, 50), _get(tags, 51)
                 sw_deg = (d1 - d0) % 360.0
-                if sw_deg == 0:
+                if sw_deg == 0 or (sw_deg < 1e-6 and abs(d1 - d0) > 1):      # a full turn, give or take the digits
                     sw_deg = 360.0
                 a0, sw = math.radians(d0 % 360.0), math.radians(sw_deg)
             r = _get(tags, 40)
@@ -291,7 +299,7 @@ class _Reader:
         self.count("ELLIPSE")
         t0, t1 = _get(tags, 41, 0.0), _get(tags, 42, TAU)
         sw = (t1 - t0) % TAU
-        if sw < 1e-5:                              # 0 to 2 pi, give or take the digits in the file
+        if sw == 0 or (sw < 1e-5 and abs(t1 - t0) > 1):      # 0 to 2 pi, give or take the digits in the file
             sw = TAU
         k = -ratio if below else ratio             # minor axis = extrusion x major axis x ratio
         self.add_curve(conic(_compose(m, (ux, uy, -uy * k, ux * k, _get(tags, 10), _get(tags, 20))), t0 % TAU, sw, "ELLIPSE"))
@@ -348,7 +356,9 @@ def read_dxf(data: bytes | str) -> Drawing:
         text = data.decode("utf-8", errors="replace")
     else:
         text = data
-    ents, blocks, insunits, styles = _entities(text)
+    if not text.strip():
+        raise ValueError("Not a DXF file: it is empty.")
+    ents, blocks, insunits, styles, ended = _entities(text)
     notes = []
     if insunits in UNITS:
         units, scale = UNITS[insunits]
@@ -361,4 +371,4 @@ def read_dxf(data: bytes | str) -> Drawing:
     # an arc between two near points can still go a long way round, so its length counts too
     if any(not abs(v) <= MAX_COORD for e in r.edges for v in (e.x0, e.y0, e.x1, e.y1, e.length / 10)):
         raise ValueError(FAR)
-    return Drawing(r.edges, units, scale, r.counts, r.skipped, notes, r.dimensions)
+    return Drawing(r.edges, units, scale, r.counts, r.skipped, notes, r.dimensions, ended)

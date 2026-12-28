@@ -45,7 +45,8 @@ def main(argv=None) -> int:
     if a.json:
         print(json.dumps({"units": rep.units, "bbox": rep.bbox, "cut_length": rep.cut_length, "pierces": rep.pierces,
                           "travel": rep.travel, "parts": rep.parts, "time": rep.time,
-                          "issues": [i.__dict__ for i in rep.issues]}, indent=2))
+                          "issues": [{**i.__dict__, "x": i.x if i.x == i.x else None, "y": i.y if i.y == i.y else None}
+                                     for i in rep.issues]}, indent=2))
     else:
         print(summary(rep))
     return 1 if rep.issues else 0
